@@ -134,57 +134,57 @@ export default function HomePage() {
 
       {/* Architectural Glass Header + Responsive Mobile Drawer */}
       <header className="sticky top-0 z-30 bg-[#080E1A]/95 backdrop-blur-md border-b border-white/10 text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-3.5 group">
-            <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-[#D4AF63]/20 to-[#C29B53]/5 border border-[#D4AF63]/45 text-[#D4AF63] flex items-center justify-center transition group-hover:border-[#D4AF63]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-6 xl:gap-10">
+          <Link href="/" className="flex items-center gap-3 shrink-0 group">
+            <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-[#D4AF63]/20 to-[#C29B53]/5 border border-[#D4AF63]/45 text-[#D4AF63] flex items-center justify-center shrink-0 transition group-hover:border-[#D4AF63]">
               <Scale className="w-5 h-5" />
             </div>
-            <div>
-              <span className="text-base sm:text-lg font-bold tracking-[0.12em] text-white block leading-none">
+            <div className="whitespace-nowrap">
+              <span className="text-base font-bold tracking-[0.1em] text-white block leading-none">
                 EGOSA LEGAL <span className="text-[#D4AF63] font-semibold">PLLC</span>
               </span>
-              <span className="text-[10px] sm:text-[11px] text-slate-400 tracking-[0.16em] uppercase mt-1 block">
+              <span className="text-[10px] text-slate-400 tracking-[0.15em] uppercase mt-1 block">
                 Business &amp; Personal Law
               </span>
             </div>
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-slate-300">
-            <a href="#practice-areas" className="hover:text-[#D4AF63] transition">
+          <nav className="hidden xl:flex items-center gap-6 2xl:gap-8 text-sm font-medium text-slate-300">
+            <a href="#practice-areas" className="whitespace-nowrap hover:text-[#D4AF63] transition">
               Practice Areas
             </a>
-            <a href="#education-hub" className="hover:text-[#D4AF63] transition">
+            <a href="#education-hub" className="whitespace-nowrap hover:text-[#D4AF63] transition">
               Legal Education
             </a>
-            <a href="#approach" className="hover:text-[#D4AF63] transition">
+            <a href="#approach" className="whitespace-nowrap hover:text-[#D4AF63] transition">
               Our Approach
             </a>
-            <a href="#consultation-process" className="hover:text-[#D4AF63] transition">
-              How Consults Work
+            <a href="#consultation-process" className="whitespace-nowrap hover:text-[#D4AF63] transition">
+              Consultations
             </a>
-            <a href="#faq" className="hover:text-[#D4AF63] transition">
+            <a href="#faq" className="whitespace-nowrap hover:text-[#D4AF63] transition">
               FAQs
             </a>
           </nav>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3 sm:gap-3.5 shrink-0 xl:pl-5 xl:border-l xl:border-white/15">
             <button
               onClick={() => setChatOpen(true)}
-              className="hidden sm:inline-flex items-center gap-2 rounded-full border border-white/20 hover:border-[#D4AF63] bg-white/5 px-4 py-2.5 text-xs font-semibold tracking-wide text-white transition cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/20 hover:border-[#D4AF63] bg-white/5 px-4 py-2.5 text-xs font-semibold tracking-wide text-white transition cursor-pointer"
             >
-              <MessageSquare className="w-3.5 h-3.5 text-[#D4AF63]" />
+              <MessageSquare className="w-3.5 h-3.5 text-[#D4AF63] shrink-0" />
               Ask Assistant
             </button>
             <button
               onClick={() => setBookingModal({ open: true, leadId: null })}
-              className="hidden md:inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#D4AF63] to-[#B89043] hover:opacity-95 text-[#080E1A] px-5 py-2.5 text-xs font-bold uppercase tracking-wider transition shadow-md cursor-pointer"
+              className="hidden md:inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-gradient-to-r from-[#D4AF63] to-[#B89043] hover:opacity-95 text-[#080E1A] px-4.5 py-2.5 text-xs font-bold uppercase tracking-wider transition shadow-md cursor-pointer"
             >
-              <Calendar className="w-3.5 h-3.5" />
+              <Calendar className="w-3.5 h-3.5 shrink-0" />
               Schedule Consultation
             </button>
             <button
               onClick={() => setMobileNavOpen((o) => !o)}
-              className="lg:hidden rounded-xl border border-white/15 p-2 text-slate-200 hover:text-white hover:bg-white/10 transition cursor-pointer"
+              className="xl:hidden rounded-xl border border-white/15 p-2 text-slate-200 hover:text-white hover:bg-white/10 transition cursor-pointer"
               aria-label="Toggle navigation menu"
             >
               {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -192,9 +192,9 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* Mobile Navigation Drawer */}
+        {/* Mobile / Tablet Navigation Drawer */}
         {mobileNavOpen && (
-          <div className="lg:hidden bg-[#080E1A] border-t border-white/10 px-6 py-5 space-y-4">
+          <div className="xl:hidden bg-[#080E1A] border-t border-white/10 px-6 py-5 space-y-4">
             <div className="flex flex-col space-y-3 text-sm font-medium text-slate-200">
               <a
                 href="#practice-areas"
