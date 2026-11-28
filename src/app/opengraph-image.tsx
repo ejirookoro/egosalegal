@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "Egosa Legal PLLC | Business & Personal Law — San Antonio, Texas";
+export const alt =
+  "Egosa Legal PLLC | Business & Personal Law — San Antonio, Texas";
 export const size = {
   width: 1200,
   height: 630,
@@ -20,7 +21,6 @@ export default function OpenGraphImage() {
           padding: "68px 80px",
           background: "linear-gradient(135deg, #080E1A 0%, #101C33 100%)",
           color: "#FFFFFF",
-          fontFamily: "Georgia, serif",
           border: "14px solid #080E1A",
         }}
       >
@@ -93,6 +93,7 @@ export default function OpenGraphImage() {
 
           <div
             style={{
+              display: "flex",
               padding: "10px 22px",
               borderRadius: "999px",
               border: "1px solid rgba(212, 175, 99, 0.45)",
@@ -105,30 +106,46 @@ export default function OpenGraphImage() {
           </div>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", maxWidth: "960px" }}>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            maxWidth: "1000px",
+          }}
+        >
           <div
             style={{
-              fontSize: "70px",
-              lineHeight: 1.08,
-              fontWeight: 600,
+              display: "flex",
+              fontSize: "66px",
+              lineHeight: 1.1,
+              fontWeight: 700,
               color: "#FFFFFF",
             }}
           >
-            Business & Personal Counsel{" "}
-            <span style={{ color: "#D4AF63", fontStyle: "italic" }}>
-              With Clarity.
-            </span>
+            Business & Personal Counsel
           </div>
           <div
             style={{
-              fontSize: "24px",
+              display: "flex",
+              fontSize: "66px",
+              lineHeight: 1.1,
+              fontWeight: 700,
+              color: "#D4AF63",
+              marginTop: "4px",
+            }}
+          >
+            With Clarity.
+          </div>
+          <div
+            style={{
+              display: "flex",
+              fontSize: "22px",
               lineHeight: 1.45,
               color: "#CBD5E1",
               marginTop: "24px",
-              fontFamily: "sans-serif",
             }}
           >
-            LLCs & Corporate Law • Commercial Contracts • Asset Protection • Real Estate • Estate Planning & Probate • Civil Disputes
+            LLCs & Corporate Law • Commercial Contracts • Asset Protection • Real Estate • Estate Planning & Probate
           </div>
         </div>
 
@@ -141,7 +158,6 @@ export default function OpenGraphImage() {
             paddingTop: "24px",
             fontSize: "18px",
             color: "#94A3B8",
-            fontFamily: "sans-serif",
           }}
         >
           <span>egosalegal.com • contact@egosalegal.com</span>
