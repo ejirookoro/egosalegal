@@ -15,14 +15,14 @@ export async function GET(req: NextRequest) {
     if (!isAdminAuthorized(req)) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const appointments = getAppointments();
+    const appointments = await getAppointments();
     return NextResponse.json({ appointments });
   }
 
-  const settings = getSettings();
+  const settings = await getSettings();
 
   if (dateParam) {
-    const availability = getAvailableSlotsForDate(dateParam);
+    const availability = await getAvailableSlotsForDate(dateParam);
     return NextResponse.json({
       ...availability,
       timezone: settings.timezone,
@@ -30,7 +30,6 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  // Default: return availability summary for the next 28 calendar days
   const days: { dateIso: string; available: boolean; slotCount: number }[] = [];
   const base = new Date();
   for (let i = 0; i < 28; i++) {
@@ -39,7 +38,7 @@ export async function GET(req: NextRequest) {
       timeZone: settings.timezone || "America/Chicago",
     });
     if (days.some((x) => x.dateIso === iso)) continue;
-    const res = getAvailableSlotsForDate(iso);
+    const res = await getAvailableSlotsForDate(iso);
     days.push({
       dateIso: iso,
       available: res.available,
@@ -88,7 +87,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const result = createAppointment({
+    const result = await createAppointment({
       leadId,
       sessionId,
       dateIso,

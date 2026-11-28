@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { analyzeEscalationAndPriority, inferMatterCategory } from "@/lib/escalation";
 import {
-  exportSqliteSnapshot,
+  exportDatabaseBackup,
   getDatabaseMetadata,
   getLeads,
   upsertLeadSession,
@@ -17,20 +17,20 @@ export async function GET(req: NextRequest) {
   const format = req.nextUrl.searchParams.get("format");
 
   if (format === "sqlite") {
-    const dbBuffer = exportSqliteSnapshot();
-    return new NextResponse(new Uint8Array(dbBuffer), {
+    const backup = await exportDatabaseBackup();
+    return new NextResponse(new Uint8Array(backup.buffer), {
       status: 200,
       headers: {
-        "Content-Type": "application/x-sqlite3",
-        "Content-Disposition": `attachment; filename="egosa-legal-${new Date()
-          .toISOString()
-          .slice(0, 10)}.sqlite"`,
+        "Content-Type": backup.contentType,
+        "Content-Disposition": `attachment; filename="${backup.filename}"`,
       },
     });
   }
 
-  const leads = getLeads();
-  const database = getDatabaseMetadata();
+  const [leads, database] = await Promise.all([
+    getLeads(),
+    getDatabaseMetadata(),
+  ]);
 
   const stats = {
     total: leads.length,
@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
     }`;
     const analysis = analyzeEscalationAndPriority(combinedText, intake);
 
-    const lead = upsertLeadSession({
+    const lead = await upsertLeadSession({
       sessionId,
       intake,
       priority: body.priority || analysis.priority,

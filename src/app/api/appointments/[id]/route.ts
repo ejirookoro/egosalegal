@@ -16,7 +16,7 @@ export async function PATCH(
   if (!["Confirmed", "Completed", "Cancelled"].includes(status)) {
     return NextResponse.json({ error: "Invalid status" }, { status: 400 });
   }
-  const updated = updateAppointmentStatus(id, status);
+  const updated = await updateAppointmentStatus(id, status);
   if (!updated) {
     return NextResponse.json({ error: "Appointment not found" }, { status: 404 });
   }
@@ -31,7 +31,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await context.params;
-  const ok = deleteAppointmentById(id);
+  const ok = await deleteAppointmentById(id);
   if (!ok) {
     return NextResponse.json({ error: "Appointment not found" }, { status: 404 });
   }

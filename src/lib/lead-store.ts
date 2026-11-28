@@ -1,5 +1,7 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
+import { createClient, type Client, type InValue } from "@libsql/client/web";
 import {
   AppointmentRecord,
   AppointmentStatus,
@@ -11,141 +13,208 @@ import {
   PriorityLevel,
 } from "./types";
 
-interface SqliteStatement {
-  run: (...params: unknown[]) => { changes: number; lastInsertRowid: number | bigint };
-  get: (...params: unknown[]) => Record<string, unknown> | undefined;
+/**
+ * Unified Async SQLite Interface supporting:
+ * 1. Turso Cloud SQLite (@libsql/client/web) when TURSO_DATABASE_URL is set — 100% persistent on Netlify/Vercel!
+ * 2. Local / Hostinger VPS Disk SQLite (node:sqlite) at data/egosa_legal.db (auto-falling back to os.tmpdir() on read-only serverless filesystems).
+ */
+interface AsyncDbAdapter {
+  mode: "turso" | "local-sqlite" | "tmp-sqlite";
+  label: string;
+  fileOrUrl: string;
+  execute: (sql: string, args?: InValue[]) => Promise<Record<string, unknown>[]>;
+  executeRun: (
+    sql: string,
+    args?: InValue[]
+  ) => Promise<{ changes: number }>;
+  rawLocalDb?: {
+    exec: (sql: string) => void;
+    dbPath: string;
+  };
+}
+
+let adapterPromise: Promise<AsyncDbAdapter> | null = null;
+
+interface NodeSqliteStatement {
+  run: (...params: unknown[]) => { changes: number };
   all: (...params: unknown[]) => Record<string, unknown>[];
 }
 
-interface SqliteDatabase {
+interface NodeSqliteDb {
   exec: (sql: string) => void;
-  prepare: (sql: string) => SqliteStatement;
-  close: () => void;
+  prepare: (sql: string) => NodeSqliteStatement;
 }
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const DB_PATH = path.join(DATA_DIR, "egosa_legal.db");
+const SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS leads (
+    id TEXT PRIMARY KEY,
+    session_id TEXT UNIQUE NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    forwarded_at TEXT,
+    forwarded INTEGER NOT NULL DEFAULT 0,
+    consultation_clicked INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'New',
+    priority TEXT NOT NULL DEFAULT 'LOW',
+    escalated INTEGER NOT NULL DEFAULT 0,
+    escalation_reasons TEXT NOT NULL DEFAULT '[]',
+    client_name TEXT,
+    email TEXT,
+    phone TEXT,
+    business_name TEXT,
+    opposing_party TEXT,
+    state TEXT,
+    matter_type TEXT,
+    summary TEXT,
+    urgency TEXT,
+    representation_needed TEXT,
+    existing_attorney TEXT,
+    business_or_personal TEXT,
+    desired_outcome TEXT,
+    preferred_contact_method TEXT,
+    preferred_consultation_time TEXT,
+    notes TEXT,
+    is_sample INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_leads_priority ON leads(priority, escalated, updated_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    lead_id TEXT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    timestamp TEXT NOT NULL,
+    escalated INTEGER NOT NULL DEFAULT 0,
+    escalation_triggers TEXT NOT NULL DEFAULT '[]',
+    ready_to_forward INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_messages_lead_id ON messages(lead_id, seq ASC)`,
+  `CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS appointments (
+    id TEXT PRIMARY KEY,
+    lead_id TEXT REFERENCES leads(id) ON DELETE SET NULL,
+    date_iso TEXT NOT NULL,
+    start_time TEXT NOT NULL,
+    end_time TEXT NOT NULL,
+    timezone TEXT NOT NULL DEFAULT 'America/Chicago',
+    status TEXT NOT NULL DEFAULT 'Confirmed',
+    client_name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    state TEXT,
+    matter_type TEXT NOT NULL,
+    opposing_party TEXT,
+    notes TEXT,
+    escalated INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_appointment ON appointments(date_iso, start_time) WHERE status != 'Cancelled'`,
+  `CREATE INDEX IF NOT EXISTS idx_appointments_date ON appointments(date_iso ASC, start_time ASC)`,
+];
 
-let dbInstance: SqliteDatabase | null = null;
+async function createTursoAdapter(url: string, authToken?: string): Promise<AsyncDbAdapter> {
+  const client: Client = createClient({
+    url,
+    authToken: authToken || undefined,
+  });
 
-function loadSqliteConstructor(): new (filename: string) => SqliteDatabase {
-  // Load Node.js built-in native SQLite module (Node 22.5+ / Node 24+)
-  const sqliteMod = eval("require")("node:sqlite") as {
-    DatabaseSync: new (filename: string) => SqliteDatabase;
-  };
-  return sqliteMod.DatabaseSync;
-}
-
-function getDb(): SqliteDatabase {
-  if (dbInstance) return dbInstance;
-
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  for (const stmt of SCHEMA_STATEMENTS) {
+    await client.execute(stmt);
+  }
+  try {
+    await client.execute("ALTER TABLE leads ADD COLUMN opposing_party TEXT");
+  } catch {
+    // Column already exists
   }
 
-  const DatabaseSync = loadSqliteConstructor();
-  const db = new DatabaseSync(DB_PATH);
+  const hostLabel = url.replace(/^libsql:\/\//, "").replace(/^https?:\/\//, "");
 
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
+  const adapter: AsyncDbAdapter = {
+    mode: "turso",
+    label: "Turso Cloud SQLite (Persistent)",
+    fileOrUrl: hostLabel,
+    execute: async (sql: string, args: InValue[] = []) => {
+      const res = await client.execute({ sql, args });
+      return res.rows.map((r) => ({ ...(r as Record<string, unknown>) }));
+    },
+    executeRun: async (sql: string, args: InValue[] = []) => {
+      const res = await client.execute({ sql, args });
+      return { changes: Number(res.rowsAffected || 0) };
+    },
+  };
 
-    CREATE TABLE IF NOT EXISTS leads (
-      id TEXT PRIMARY KEY,
-      session_id TEXT UNIQUE NOT NULL,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      forwarded_at TEXT,
-      forwarded INTEGER NOT NULL DEFAULT 0,
-      consultation_clicked INTEGER NOT NULL DEFAULT 0,
-      status TEXT NOT NULL DEFAULT 'New',
-      priority TEXT NOT NULL DEFAULT 'LOW',
-      escalated INTEGER NOT NULL DEFAULT 0,
-      escalation_reasons TEXT NOT NULL DEFAULT '[]',
-      client_name TEXT,
-      email TEXT,
-      phone TEXT,
-      business_name TEXT,
-      opposing_party TEXT,
-      state TEXT,
-      matter_type TEXT,
-      summary TEXT,
-      urgency TEXT,
-      representation_needed TEXT,
-      existing_attorney TEXT,
-      business_or_personal TEXT,
-      desired_outcome TEXT,
-      preferred_contact_method TEXT,
-      preferred_consultation_time TEXT,
-      notes TEXT,
-      is_sample INTEGER NOT NULL DEFAULT 0
-    );
+  await seedInitialDataIfNeeded(adapter);
+  return adapter;
+}
 
-    CREATE INDEX IF NOT EXISTS idx_leads_priority
-      ON leads(priority, escalated, updated_at DESC);
+async function createLocalSqliteAdapter(): Promise<AsyncDbAdapter> {
+  const sqliteMod = eval("require")("node:sqlite") as {
+    DatabaseSync: new (filename: string) => NodeSqliteDb;
+  };
 
-    CREATE TABLE IF NOT EXISTS messages (
-      id TEXT PRIMARY KEY,
-      lead_id TEXT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
-      seq INTEGER NOT NULL,
-      role TEXT NOT NULL,
-      content TEXT NOT NULL,
-      timestamp TEXT NOT NULL,
-      escalated INTEGER NOT NULL DEFAULT 0,
-      escalation_triggers TEXT NOT NULL DEFAULT '[]',
-      ready_to_forward INTEGER NOT NULL DEFAULT 0
-    );
+  let dbPath = path.join(process.cwd(), "data", "egosa_legal.db");
+  let isTmpFallback = false;
 
-    CREATE INDEX IF NOT EXISTS idx_messages_lead_id
-      ON messages(lead_id, seq ASC);
+  try {
+    const dataDir = path.dirname(dbPath);
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+    // Test write access for serverless read-only /var/task detection
+    fs.accessSync(dataDir, fs.constants.W_OK);
+  } catch {
+    dbPath = path.join(os.tmpdir(), "egosa_legal.db");
+    isTmpFallback = true;
+  }
 
-    CREATE TABLE IF NOT EXISTS settings (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS appointments (
-      id TEXT PRIMARY KEY,
-      lead_id TEXT REFERENCES leads(id) ON DELETE SET NULL,
-      date_iso TEXT NOT NULL,
-      start_time TEXT NOT NULL,
-      end_time TEXT NOT NULL,
-      timezone TEXT NOT NULL DEFAULT 'America/Chicago',
-      status TEXT NOT NULL DEFAULT 'Confirmed',
-      client_name TEXT NOT NULL,
-      email TEXT NOT NULL,
-      phone TEXT NOT NULL,
-      state TEXT,
-      matter_type TEXT NOT NULL,
-      opposing_party TEXT,
-      notes TEXT,
-      escalated INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_appointment
-      ON appointments(date_iso, start_time)
-      WHERE status != 'Cancelled';
-
-    CREATE INDEX IF NOT EXISTS idx_appointments_date
-      ON appointments(date_iso ASC, start_time ASC);
-  `);
-
-  // Safe migration for existing databases created before opposing_party was added
+  const db = new sqliteMod.DatabaseSync(dbPath);
+  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+  for (const stmt of SCHEMA_STATEMENTS) {
+    db.exec(stmt);
+  }
   try {
     db.exec("ALTER TABLE leads ADD COLUMN opposing_party TEXT;");
   } catch {
     // Column already exists
   }
 
-  dbInstance = db;
-  seedInitialDataIfNeeded(db);
-  return db;
+  const adapter: AsyncDbAdapter = {
+    mode: isTmpFallback ? "tmp-sqlite" : "local-sqlite",
+    label: isTmpFallback
+      ? "SQLite (/tmp Serverless — Set TURSO_DATABASE_URL for permanent storage)"
+      : "SQLite (node:sqlite • WAL Mode)",
+    fileOrUrl: isTmpFallback ? "/tmp/egosa_legal.db" : "data/egosa_legal.db",
+    rawLocalDb: { exec: (s: string) => db.exec(s), dbPath },
+    execute: async (sql: string, args: InValue[] = []) => {
+      return db.prepare(sql).all(...args);
+    },
+    executeRun: async (sql: string, args: InValue[] = []) => {
+      const res = db.prepare(sql).run(...args);
+      return { changes: Number(res.changes || 0) };
+    },
+  };
+
+  await seedInitialDataIfNeeded(adapter);
+  return adapter;
 }
 
-function seedInitialDataIfNeeded(db: SqliteDatabase) {
-  const countRow = db.prepare("SELECT COUNT(*) as cnt FROM leads").get();
-  const count = Number(countRow?.cnt || 0);
+async function getDb(): Promise<AsyncDbAdapter> {
+  if (!adapterPromise) {
+    const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
+    const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim();
+    adapterPromise = tursoUrl
+      ? createTursoAdapter(tursoUrl, tursoToken)
+      : createLocalSqliteAdapter();
+  }
+  return adapterPromise;
+}
+
+async function seedInitialDataIfNeeded(db: AsyncDbAdapter) {
+  const rows = await db.execute("SELECT COUNT(*) as cnt FROM leads");
+  const count = Number(rows[0]?.cnt || 0);
   if (count > 0) return;
 
   const now = Date.now();
@@ -153,18 +222,18 @@ function seedInitialDataIfNeeded(db: SqliteDatabase) {
   const sample2Time = new Date(now - 1000 * 60 * 190).toISOString();
   const sample3Time = new Date(now - 1000 * 60 * 420).toISOString();
 
-  const insertLead = db.prepare(`
+  const insertSql = `
     INSERT INTO leads (
       id, session_id, created_at, updated_at, forwarded_at, forwarded,
       consultation_clicked, status, priority, escalated, escalation_reasons,
-      client_name, email, phone, business_name, state, matter_type, summary,
+      client_name, email, phone, business_name, opposing_party, state, matter_type, summary,
       urgency, representation_needed, existing_attorney, business_or_personal,
       desired_outcome, preferred_contact_method, preferred_consultation_time,
       notes, is_sample
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `;
 
-  insertLead.run(
+  await db.executeRun(insertSql, [
     "lead_sample_001",
     "sample_session_1",
     sample1Time,
@@ -180,6 +249,7 @@ function seedInitialDataIfNeeded(db: SqliteDatabase) {
     "mvance@vanceindustrial.io",
     "(210) 555-0194",
     "Vance Industrial Supply LLC",
+    "Co-Founder (Minority Member)",
     "Texas",
     "Business / Civil Dispute",
     "Minority co-founder served a demand letter contesting buyout valuation and requesting books-and-records inspection within 10 days.",
@@ -191,15 +261,15 @@ function seedInitialDataIfNeeded(db: SqliteDatabase) {
     "Phone",
     "Tomorrow morning (9:00 AM – 11:30 AM CT)",
     null,
-    1
-  );
+    1,
+  ]);
 
-  const insertMsg = db.prepare(`
+  const msgSql = `
     INSERT INTO messages (id, lead_id, seq, role, content, timestamp, escalated, escalation_triggers, ready_to_forward)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  `;
 
-  insertMsg.run(
+  await db.executeRun(msgSql, [
     "m_sample_1",
     "lead_sample_001",
     0,
@@ -208,9 +278,9 @@ function seedInitialDataIfNeeded(db: SqliteDatabase) {
     sample1Time,
     0,
     "[]",
-    0
-  );
-  insertMsg.run(
+    0,
+  ]);
+  await db.executeRun(msgSql, [
     "m_sample_2",
     "lead_sample_001",
     1,
@@ -219,9 +289,9 @@ function seedInitialDataIfNeeded(db: SqliteDatabase) {
     sample1Time,
     0,
     "[]",
-    0
-  );
-  insertMsg.run(
+    0,
+  ]);
+  await db.executeRun(msgSql, [
     "m_sample_3",
     "lead_sample_001",
     2,
@@ -230,10 +300,10 @@ function seedInitialDataIfNeeded(db: SqliteDatabase) {
     sample1Time,
     1,
     JSON.stringify(["Business Partner Dispute", "Legal Notice / Demand Letter", "Legal Deadline"]),
-    0
-  );
+    0,
+  ]);
 
-  insertLead.run(
+  await db.executeRun(insertSql, [
     "lead_sample_002",
     "sample_session_2",
     sample2Time,
@@ -249,6 +319,7 @@ function seedInitialDataIfNeeded(db: SqliteDatabase) {
     "elena@rostovacapital.com",
     "(210) 555-0148",
     "Rostova Holdings",
+    "N/A",
     "Texas",
     "Business & LLC Formation",
     "Real estate investor acquiring two San Antonio multi-family properties seeking holding LLC + subsidiary asset protection structure and custom operating agreement.",
@@ -260,10 +331,10 @@ function seedInitialDataIfNeeded(db: SqliteDatabase) {
     "Email",
     "Thursday afternoon",
     null,
-    1
-  );
+    1,
+  ]);
 
-  insertLead.run(
+  await db.executeRun(insertSql, [
     "lead_sample_003",
     "sample_session_3",
     sample3Time,
@@ -279,8 +350,9 @@ function seedInitialDataIfNeeded(db: SqliteDatabase) {
     "d.okafor@familymail.org",
     "(210) 555-0162",
     "N/A",
+    "N/A",
     "Texas",
-    "Estate Planning",
+    "Estate Planning, Wills & Trusts",
     "Married couple with young children looking to set up a revocable living trust, wills, guardianship designations, and healthcare directives.",
     "Flexible — planning this quarter",
     "Yes",
@@ -290,8 +362,8 @@ function seedInitialDataIfNeeded(db: SqliteDatabase) {
     "Email",
     "Tuesday or Wednesday after 2:00 PM",
     null,
-    1
-  );
+    1,
+  ]);
 }
 
 function rowToLead(row: Record<string, unknown>, messages: ChatMessage[]): LeadRecord {
@@ -311,14 +383,14 @@ function rowToLead(row: Record<string, unknown>, messages: ChatMessage[]): LeadR
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
     forwardedAt: strOrUndef(row.forwarded_at),
-    forwarded: Boolean(row.forwarded),
-    consultationClicked: Boolean(row.consultation_clicked),
+    forwarded: Boolean(Number(row.forwarded)),
+    consultationClicked: Boolean(Number(row.consultation_clicked)),
     status: (row.status as LeadStatus) || "New",
     priority: (row.priority as PriorityLevel) || "LOW",
-    escalated: Boolean(row.escalated),
+    escalated: Boolean(Number(row.escalated)),
     escalationReasons: reasons,
     notes: strOrUndef(row.notes),
-    isSample: Boolean(row.is_sample),
+    isSample: Boolean(Number(row.is_sample)),
     intake: {
       clientName: strOrUndef(row.client_name),
       email: strOrUndef(row.email),
@@ -340,10 +412,14 @@ function rowToLead(row: Record<string, unknown>, messages: ChatMessage[]): LeadR
   };
 }
 
-function getMessagesForLead(db: SqliteDatabase, leadId: string): ChatMessage[] {
-  const rows = db
-    .prepare("SELECT * FROM messages WHERE lead_id = ? ORDER BY seq ASC")
-    .all(leadId);
+async function getMessagesForLead(
+  db: AsyncDbAdapter,
+  leadId: string
+): Promise<ChatMessage[]> {
+  const rows = await db.execute(
+    "SELECT * FROM messages WHERE lead_id = ? ORDER BY seq ASC",
+    [leadId]
+  );
 
   return rows.map((m) => {
     let triggers: string[] = [];
@@ -357,28 +433,28 @@ function getMessagesForLead(db: SqliteDatabase, leadId: string): ChatMessage[] {
       role: (m.role as "user" | "assistant") || "assistant",
       content: String(m.content),
       timestamp: String(m.timestamp),
-      escalated: Boolean(m.escalated),
+      escalated: Boolean(Number(m.escalated)),
       escalationTriggers: triggers,
-      readyToForward: Boolean(m.ready_to_forward),
+      readyToForward: Boolean(Number(m.ready_to_forward)),
     };
   });
 }
 
-function replaceMessagesForLead(
-  db: SqliteDatabase,
+async function replaceMessagesForLead(
+  db: AsyncDbAdapter,
   leadId: string,
   messages: ChatMessage[]
 ) {
   if (!messages || messages.length === 0) return;
-  db.prepare("DELETE FROM messages WHERE lead_id = ?").run(leadId);
-  const insert = db.prepare(`
+  await db.executeRun("DELETE FROM messages WHERE lead_id = ?", [leadId]);
+  const insertSql = `
     INSERT INTO messages (
       id, lead_id, seq, role, content, timestamp, escalated, escalation_triggers, ready_to_forward
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  messages.forEach((m, idx) => {
-    insert.run(
+  `;
+  for (let idx = 0; idx < messages.length; idx++) {
+    const m = messages[idx];
+    await db.executeRun(insertSql, [
       m.id || `${leadId}_msg_${idx}`,
       leadId,
       idx,
@@ -387,24 +463,51 @@ function replaceMessagesForLead(
       m.timestamp || new Date().toISOString(),
       m.escalated ? 1 : 0,
       JSON.stringify(m.escalationTriggers || []),
-      m.readyToForward ? 1 : 0
-    );
-  });
+      m.readyToForward ? 1 : 0,
+    ]);
+  }
 }
 
-export function getLeads(): LeadRecord[] {
-  const db = getDb();
-  const rows = db
-    .prepare("SELECT * FROM leads ORDER BY datetime(updated_at) DESC")
-    .all();
-  return rows.map((r) => rowToLead(r, getMessagesForLead(db, String(r.id))));
+export async function getLeads(): Promise<LeadRecord[]> {
+  const db = await getDb();
+  const rows = await db.execute(
+    "SELECT * FROM leads ORDER BY datetime(updated_at) DESC"
+  );
+  const allMessages = await db.execute(
+    "SELECT * FROM messages ORDER BY lead_id, seq ASC"
+  );
+
+  const grouped = new Map<string, ChatMessage[]>();
+  for (const m of allMessages) {
+    const lid = String(m.lead_id);
+    let triggers: string[] = [];
+    try {
+      triggers = JSON.parse(String(m.escalation_triggers || "[]"));
+    } catch {
+      triggers = [];
+    }
+    const list = grouped.get(lid) || [];
+    list.push({
+      id: String(m.id),
+      role: (m.role as "user" | "assistant") || "assistant",
+      content: String(m.content),
+      timestamp: String(m.timestamp),
+      escalated: Boolean(Number(m.escalated)),
+      escalationTriggers: triggers,
+      readyToForward: Boolean(Number(m.ready_to_forward)),
+    });
+    grouped.set(lid, list);
+  }
+
+  return rows.map((r) => rowToLead(r, grouped.get(String(r.id)) || []));
 }
 
-export function getLeadById(id: string): LeadRecord | null {
-  const db = getDb();
-  const row = db.prepare("SELECT * FROM leads WHERE id = ?").get(id);
-  if (!row) return null;
-  return rowToLead(row, getMessagesForLead(db, id));
+export async function getLeadById(id: string): Promise<LeadRecord | null> {
+  const db = await getDb();
+  const rows = await db.execute("SELECT * FROM leads WHERE id = ?", [id]);
+  if (rows.length === 0) return null;
+  const msgs = await getMessagesForLead(db, id);
+  return rowToLead(rows[0], msgs);
 }
 
 export function mergeIntake(existing: IntakeData, incoming?: IntakeData): IntakeData {
@@ -424,7 +527,7 @@ export function mergeIntake(existing: IntakeData, incoming?: IntakeData): Intake
   return merged;
 }
 
-export function upsertLeadSession(params: {
+export async function upsertLeadSession(params: {
   sessionId: string;
   intake: IntakeData;
   priority: PriorityLevel;
@@ -433,18 +536,20 @@ export function upsertLeadSession(params: {
   messages: ChatMessage[];
   forwarded?: boolean;
   consultationClicked?: boolean;
-}): LeadRecord {
-  const db = getDb();
-  const existingRow = db
-    .prepare("SELECT * FROM leads WHERE session_id = ?")
-    .get(params.sessionId);
+}): Promise<LeadRecord> {
+  const db = await getDb();
+  const existingRows = await db.execute(
+    "SELECT * FROM leads WHERE session_id = ?",
+    [params.sessionId]
+  );
   const now = new Date().toISOString();
 
-  if (existingRow) {
-    const current = rowToLead(
-      existingRow,
-      getMessagesForLead(db, String(existingRow.id))
-    );
+  if (existingRows.length > 0) {
+    const existingRow = existingRows[0];
+    const currentId = String(existingRow.id);
+    const currentMsgs = await getMessagesForLead(db, currentId);
+    const current = rowToLead(existingRow, currentMsgs);
+
     const priorityRank: Record<PriorityLevel, number> = {
       HIGH: 3,
       MEDIUM: 2,
@@ -465,8 +570,8 @@ export function upsertLeadSession(params: {
     const nextClicked =
       current.consultationClicked || Boolean(params.consultationClicked);
 
-    db.prepare(`
-      UPDATE leads SET
+    await db.executeRun(
+      `UPDATE leads SET
         updated_at = ?,
         forwarded_at = ?,
         forwarded = ?,
@@ -489,91 +594,93 @@ export function upsertLeadSession(params: {
         desired_outcome = ?,
         preferred_contact_method = ?,
         preferred_consultation_time = ?
-      WHERE id = ?
-    `).run(
-      now,
-      nextForwardedAt,
-      nextForwarded ? 1 : 0,
-      nextClicked ? 1 : 0,
-      nextPriority,
-      current.escalated || params.escalated ? 1 : 0,
-      JSON.stringify(mergedReasons),
-      mergedIntake.clientName || null,
-      mergedIntake.email || null,
-      mergedIntake.phone || null,
-      mergedIntake.businessName || null,
-      mergedIntake.opposingParty || null,
-      mergedIntake.state || null,
-      mergedIntake.matterType || null,
-      mergedIntake.summary || null,
-      mergedIntake.urgency || null,
-      mergedIntake.representationNeeded || null,
-      mergedIntake.existingAttorney || null,
-      mergedIntake.businessOrPersonal || null,
-      mergedIntake.desiredOutcome || null,
-      mergedIntake.preferredContactMethod || null,
-      mergedIntake.preferredConsultationTime || null,
-      current.id
+      WHERE id = ?`,
+      [
+        now,
+        nextForwardedAt,
+        nextForwarded ? 1 : 0,
+        nextClicked ? 1 : 0,
+        nextPriority,
+        current.escalated || params.escalated ? 1 : 0,
+        JSON.stringify(mergedReasons),
+        mergedIntake.clientName || null,
+        mergedIntake.email || null,
+        mergedIntake.phone || null,
+        mergedIntake.businessName || null,
+        mergedIntake.opposingParty || null,
+        mergedIntake.state || null,
+        mergedIntake.matterType || null,
+        mergedIntake.summary || null,
+        mergedIntake.urgency || null,
+        mergedIntake.representationNeeded || null,
+        mergedIntake.existingAttorney || null,
+        mergedIntake.businessOrPersonal || null,
+        mergedIntake.desiredOutcome || null,
+        mergedIntake.preferredContactMethod || null,
+        mergedIntake.preferredConsultationTime || null,
+        current.id,
+      ]
     );
 
     if (params.messages.length > 0) {
-      replaceMessagesForLead(db, current.id, params.messages);
+      await replaceMessagesForLead(db, current.id, params.messages);
     }
 
-    return getLeadById(current.id)!;
+    return (await getLeadById(current.id))!;
   }
 
   const newId = `lead_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const i = params.intake;
 
-  db.prepare(`
-    INSERT INTO leads (
+  await db.executeRun(
+    `INSERT INTO leads (
       id, session_id, created_at, updated_at, forwarded_at, forwarded,
       consultation_clicked, status, priority, escalated, escalation_reasons,
       client_name, email, phone, business_name, opposing_party, state, matter_type, summary,
       urgency, representation_needed, existing_attorney, business_or_personal,
       desired_outcome, preferred_contact_method, preferred_consultation_time,
       notes, is_sample
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    newId,
-    params.sessionId,
-    now,
-    now,
-    params.forwarded ? now : null,
-    params.forwarded ? 1 : 0,
-    params.consultationClicked ? 1 : 0,
-    "New",
-    params.priority,
-    params.escalated ? 1 : 0,
-    JSON.stringify(params.escalationReasons || []),
-    i.clientName || null,
-    i.email || null,
-    i.phone || null,
-    i.businessName || null,
-    i.opposingParty || null,
-    i.state || null,
-    i.matterType || null,
-    i.summary || null,
-    i.urgency || null,
-    i.representationNeeded || null,
-    i.existingAttorney || null,
-    i.businessOrPersonal || null,
-    i.desiredOutcome || null,
-    i.preferredContactMethod || null,
-    i.preferredConsultationTime || null,
-    null,
-    0
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      newId,
+      params.sessionId,
+      now,
+      now,
+      params.forwarded ? now : null,
+      params.forwarded ? 1 : 0,
+      params.consultationClicked ? 1 : 0,
+      "New",
+      params.priority,
+      params.escalated ? 1 : 0,
+      JSON.stringify(params.escalationReasons || []),
+      i.clientName || null,
+      i.email || null,
+      i.phone || null,
+      i.businessName || null,
+      i.opposingParty || null,
+      i.state || null,
+      i.matterType || null,
+      i.summary || null,
+      i.urgency || null,
+      i.representationNeeded || null,
+      i.existingAttorney || null,
+      i.businessOrPersonal || null,
+      i.desiredOutcome || null,
+      i.preferredContactMethod || null,
+      i.preferredConsultationTime || null,
+      null,
+      0,
+    ]
   );
 
   if (params.messages.length > 0) {
-    replaceMessagesForLead(db, newId, params.messages);
+    await replaceMessagesForLead(db, newId, params.messages);
   }
 
-  return getLeadById(newId)!;
+  return (await getLeadById(newId))!;
 }
 
-export function updateLeadById(
+export async function updateLeadById(
   id: string,
   patch: {
     status?: LeadStatus;
@@ -583,9 +690,9 @@ export function updateLeadById(
     consultationClicked?: boolean;
     intake?: Partial<IntakeData>;
   }
-): LeadRecord | null {
-  const db = getDb();
-  const current = getLeadById(id);
+): Promise<LeadRecord | null> {
+  const db = await getDb();
+  const current = await getLeadById(id);
   if (!current) return null;
 
   const now = new Date().toISOString();
@@ -601,8 +708,8 @@ export function updateLeadById(
       ? patch.consultationClicked
       : current.consultationClicked;
 
-  db.prepare(`
-    UPDATE leads SET
+  await db.executeRun(
+    `UPDATE leads SET
       updated_at = ?,
       status = ?,
       priority = ?,
@@ -621,40 +728,41 @@ export function updateLeadById(
       urgency = ?,
       preferred_contact_method = ?,
       preferred_consultation_time = ?
-    WHERE id = ?
-  `).run(
-    now,
-    patch.status ?? current.status,
-    patch.priority ?? current.priority,
-    patch.notes !== undefined ? patch.notes : current.notes || null,
-    nextForwarded ? 1 : 0,
-    nextForwardedAt,
-    nextClicked ? 1 : 0,
-    nextIntake.clientName || null,
-    nextIntake.email || null,
-    nextIntake.phone || null,
-    nextIntake.businessName || null,
-    nextIntake.opposingParty || null,
-    nextIntake.state || null,
-    nextIntake.matterType || null,
-    nextIntake.summary || null,
-    nextIntake.urgency || null,
-    nextIntake.preferredContactMethod || null,
-    nextIntake.preferredConsultationTime || null,
-    id
+    WHERE id = ?`,
+    [
+      now,
+      patch.status ?? current.status,
+      patch.priority ?? current.priority,
+      patch.notes !== undefined ? patch.notes : current.notes || null,
+      nextForwarded ? 1 : 0,
+      nextForwardedAt,
+      nextClicked ? 1 : 0,
+      nextIntake.clientName || null,
+      nextIntake.email || null,
+      nextIntake.phone || null,
+      nextIntake.businessName || null,
+      nextIntake.opposingParty || null,
+      nextIntake.state || null,
+      nextIntake.matterType || null,
+      nextIntake.summary || null,
+      nextIntake.urgency || null,
+      nextIntake.preferredContactMethod || null,
+      nextIntake.preferredConsultationTime || null,
+      id,
+    ]
   );
 
   return getLeadById(id);
 }
 
-export function deleteLeadById(id: string): boolean {
-  const db = getDb();
-  const res = db.prepare("DELETE FROM leads WHERE id = ?").run(id);
+export async function deleteLeadById(id: string): Promise<boolean> {
+  const db = await getDb();
+  const res = await db.executeRun("DELETE FROM leads WHERE id = ?", [id]);
   return res.changes > 0;
 }
 
-export function getSettings(): FirmSettings {
-  const db = getDb();
+export async function getSettings(): Promise<FirmSettings> {
+  const db = await getDb();
   const defaults: FirmSettings = {
     firmName: "Egosa Legal PLLC",
     domain: process.env.domain || "egosalegal.com",
@@ -670,14 +778,14 @@ export function getSettings(): FirmSettings {
     blockedDates: "",
   };
 
-  const rows = db.prepare("SELECT key, value FROM settings").all();
+  const rows = await db.execute("SELECT key, value FROM settings");
   if (rows.length === 0) {
-    const insert = db.prepare(
-      "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)"
-    );
-    (Object.keys(defaults) as (keyof FirmSettings)[]).forEach((k) => {
-      insert.run(k, defaults[k]);
-    });
+    for (const k of Object.keys(defaults) as (keyof FirmSettings)[]) {
+      await db.executeRun(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+        [k, defaults[k]]
+      );
+    }
     return defaults;
   }
 
@@ -691,18 +799,20 @@ export function getSettings(): FirmSettings {
   return { ...defaults, ...stored };
 }
 
-export function updateSettings(patch: Partial<FirmSettings>): FirmSettings {
-  const db = getDb();
-  const current = getSettings();
+export async function updateSettings(
+  patch: Partial<FirmSettings>
+): Promise<FirmSettings> {
+  const db = await getDb();
+  const current = await getSettings();
   const next = { ...current, ...patch };
-  const upsert = db.prepare(
-    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)"
-  );
-  (Object.keys(next) as (keyof FirmSettings)[]).forEach((k) => {
+  for (const k of Object.keys(next) as (keyof FirmSettings)[]) {
     if (next[k] !== undefined) {
-      upsert.run(k, String(next[k]));
+      await db.executeRun(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+        [k, String(next[k])]
+      );
     }
-  });
+  }
   return next;
 }
 
@@ -744,28 +854,26 @@ function rowToAppointment(row: Record<string, unknown>): AppointmentRecord {
     matterType: String(row.matter_type),
     opposingParty: strOrUndef(row.opposing_party),
     notes: strOrUndef(row.notes),
-    escalated: Boolean(row.escalated),
+    escalated: Boolean(Number(row.escalated)),
     createdAt: String(row.created_at),
   };
 }
 
-export function getAppointments(): AppointmentRecord[] {
-  const db = getDb();
-  const rows = db
-    .prepare(
-      "SELECT * FROM appointments ORDER BY date_iso ASC, start_time ASC"
-    )
-    .all();
+export async function getAppointments(): Promise<AppointmentRecord[]> {
+  const db = await getDb();
+  const rows = await db.execute(
+    "SELECT * FROM appointments ORDER BY date_iso ASC, start_time ASC"
+  );
   return rows.map(rowToAppointment);
 }
 
-export function getAvailableSlotsForDate(dateIso: string): {
+export async function getAvailableSlotsForDate(dateIso: string): Promise<{
   dateIso: string;
   available: boolean;
   slots: { startTime: string; endTime: string; label: string }[];
-} {
-  const db = getDb();
-  const settings = getSettings();
+}> {
+  const db = await getDb();
+  const settings = await getSettings();
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) {
     return { dateIso, available: false, slots: [] };
@@ -773,7 +881,7 @@ export function getAvailableSlotsForDate(dateIso: string): {
 
   const [y, m, d] = dateIso.split("-").map(Number);
   const dateObj = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
-  const dayOfWeek = dateObj.getUTCDay(); // 0=Sun..6=Sat
+  const dayOfWeek = dateObj.getUTCDay();
 
   const allowedDays = settings.availableDays
     .split(",")
@@ -787,7 +895,6 @@ export function getAvailableSlotsForDate(dateIso: string): {
       .filter(Boolean)
   );
 
-  // Disallow dates in the past (compared against today's YYYY-MM-DD in local/CT)
   const todayIso = new Date().toLocaleDateString("en-CA", {
     timeZone: settings.timezone || "America/Chicago",
   });
@@ -807,14 +914,12 @@ export function getAvailableSlotsForDate(dateIso: string): {
     parseInt(settings.slotDurationMin || "30", 10) || 30
   );
 
-  const bookedRows = db
-    .prepare(
-      "SELECT start_time FROM appointments WHERE date_iso = ? AND status != 'Cancelled'"
-    )
-    .all(dateIso);
+  const bookedRows = await db.execute(
+    "SELECT start_time FROM appointments WHERE date_iso = ? AND status != 'Cancelled'",
+    [dateIso]
+  );
   const bookedStarts = new Set(bookedRows.map((r) => String(r.start_time)));
 
-  // If booking for today, filter out past hours in firm timezone
   let nowMinutesInTz = -1;
   if (dateIso === todayIso) {
     const nowParts = new Intl.DateTimeFormat("en-US", {
@@ -831,37 +936,24 @@ export function getAvailableSlotsForDate(dateIso: string): {
       nowParts.find((p) => p.type === "minute")?.value || "0",
       10
     );
-    nowMinutesInTz = hh * 60 + mm + 30; // 30-min buffer
+    nowMinutesInTz = hh * 60 + mm + 30;
   }
 
   const slots: { startTime: string; endTime: string; label: string }[] = [];
   for (let t = startMin; t + duration <= endMin; t += duration) {
-    // Skip 12:00-13:00 lunch hour if day spans across noon
-    if (t >= 12 * 60 && t < 13 * 60 && endMin - startMin >= 360) {
-      continue;
-    }
-    if (nowMinutesInTz >= 0 && t < nowMinutesInTz) {
-      continue;
-    }
+    if (t >= 12 * 60 && t < 13 * 60 && endMin - startMin >= 360) continue;
+    if (nowMinutesInTz >= 0 && t < nowMinutesInTz) continue;
     const st = formatMinutesToHHMM(t);
     const et = formatMinutesToHHMM(t + duration);
     if (!bookedStarts.has(st)) {
-      slots.push({
-        startTime: st,
-        endTime: et,
-        label: formatTime12h(st),
-      });
+      slots.push({ startTime: st, endTime: et, label: formatTime12h(st) });
     }
   }
 
-  return {
-    dateIso,
-    available: slots.length > 0,
-    slots,
-  };
+  return { dateIso, available: slots.length > 0, slots };
 }
 
-export function createAppointment(params: {
+export async function createAppointment(params: {
   leadId?: string;
   sessionId?: string;
   dateIso: string;
@@ -874,9 +966,9 @@ export function createAppointment(params: {
   opposingParty?: string;
   notes?: string;
   escalated?: boolean;
-}): { appointment?: AppointmentRecord; conflict?: boolean } {
-  const db = getDb();
-  const settings = getSettings();
+}): Promise<{ appointment?: AppointmentRecord; conflict?: boolean }> {
+  const db = await getDb();
+  const settings = await getSettings();
   const duration = Math.max(
     15,
     parseInt(settings.slotDurationMin || "30", 10) || 30
@@ -884,23 +976,19 @@ export function createAppointment(params: {
   const startMin = parseTimeMinutes(params.startTime);
   const endTime = formatMinutesToHHMM(startMin + duration);
 
-  // Verify slot is still open
-  const existing = db
-    .prepare(
-      "SELECT id FROM appointments WHERE date_iso = ? AND start_time = ? AND status != 'Cancelled'"
-    )
-    .get(params.dateIso, params.startTime);
-
-  if (existing) {
+  const existing = await db.execute(
+    "SELECT id FROM appointments WHERE date_iso = ? AND start_time = ? AND status != 'Cancelled'",
+    [params.dateIso, params.startTime]
+  );
+  if (existing.length > 0) {
     return { conflict: true };
   }
 
   const slotLabel = `${params.dateIso} at ${formatTime12h(params.startTime)} CT`;
   let linkedLeadId = params.leadId;
 
-  // Link to existing lead or create a lead in SQLite automatically
-  if (linkedLeadId && getLeadById(linkedLeadId)) {
-    updateLeadById(linkedLeadId, {
+  if (linkedLeadId && (await getLeadById(linkedLeadId))) {
+    await updateLeadById(linkedLeadId, {
       status: "Consultation Scheduled",
       forwarded: true,
       consultationClicked: true,
@@ -916,7 +1004,7 @@ export function createAppointment(params: {
       },
     });
   } else {
-    const createdLead = upsertLeadSession({
+    const createdLead = await upsertLeadSession({
       sessionId:
         params.sessionId ||
         `cal_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -933,13 +1021,15 @@ export function createAppointment(params: {
         state: params.state,
         matterType: params.matterType,
         opposingParty: params.opposingParty,
-        urgency: params.escalated ? "Urgent — Priority Consultation" : "Scheduled Consultation",
+        urgency: params.escalated
+          ? "Urgent — Priority Consultation"
+          : "Scheduled Consultation",
         preferredContactMethod: "Calendar Appointment",
         preferredConsultationTime: slotLabel,
         summary: params.notes || `Consultation booked for ${slotLabel}`,
       },
     });
-    updateLeadById(createdLead.id, { status: "Consultation Scheduled" });
+    await updateLeadById(createdLead.id, { status: "Consultation Scheduled" });
     linkedLeadId = createdLead.id;
   }
 
@@ -947,88 +1037,130 @@ export function createAppointment(params: {
   const now = new Date().toISOString();
 
   try {
-    db.prepare(`
-      INSERT INTO appointments (
+    await db.executeRun(
+      `INSERT INTO appointments (
         id, lead_id, date_iso, start_time, end_time, timezone, status,
         client_name, email, phone, state, matter_type, opposing_party,
         notes, escalated, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'Confirmed', ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      apptId,
-      linkedLeadId || null,
-      params.dateIso,
-      params.startTime,
-      endTime,
-      settings.timezone || "America/Chicago",
-      params.clientName.trim(),
-      params.email.trim(),
-      params.phone.trim(),
-      params.state?.trim() || null,
-      params.matterType.trim(),
-      params.opposingParty?.trim() || null,
-      params.notes?.trim() || null,
-      params.escalated ? 1 : 0,
-      now
+      ) VALUES (?, ?, ?, ?, ?, ?, 'Confirmed', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        apptId,
+        linkedLeadId || null,
+        params.dateIso,
+        params.startTime,
+        endTime,
+        settings.timezone || "America/Chicago",
+        params.clientName.trim(),
+        params.email.trim(),
+        params.phone.trim(),
+        params.state?.trim() || null,
+        params.matterType.trim(),
+        params.opposingParty?.trim() || null,
+        params.notes?.trim() || null,
+        params.escalated ? 1 : 0,
+        now,
+      ]
     );
   } catch {
     return { conflict: true };
   }
 
-  const saved = db
-    .prepare("SELECT * FROM appointments WHERE id = ?")
-    .get(apptId);
-  return { appointment: saved ? rowToAppointment(saved) : undefined };
+  const saved = await db.execute("SELECT * FROM appointments WHERE id = ?", [
+    apptId,
+  ]);
+  return { appointment: saved[0] ? rowToAppointment(saved[0]) : undefined };
 }
 
-export function updateAppointmentStatus(
+export async function updateAppointmentStatus(
   id: string,
   status: AppointmentStatus
-): AppointmentRecord | null {
-  const db = getDb();
-  const res = db
-    .prepare("UPDATE appointments SET status = ? WHERE id = ?")
-    .run(status, id);
+): Promise<AppointmentRecord | null> {
+  const db = await getDb();
+  const res = await db.executeRun(
+    "UPDATE appointments SET status = ? WHERE id = ?",
+    [status, id]
+  );
   if (res.changes === 0) return null;
-  const row = db.prepare("SELECT * FROM appointments WHERE id = ?").get(id);
-  return row ? rowToAppointment(row) : null;
+  const rows = await db.execute("SELECT * FROM appointments WHERE id = ?", [id]);
+  return rows[0] ? rowToAppointment(rows[0]) : null;
 }
 
-export function deleteAppointmentById(id: string): boolean {
-  const db = getDb();
-  const res = db.prepare("DELETE FROM appointments WHERE id = ?").run(id);
+export async function deleteAppointmentById(id: string): Promise<boolean> {
+  const db = await getDb();
+  const res = await db.executeRun("DELETE FROM appointments WHERE id = ?", [id]);
   return res.changes > 0;
 }
 
-export function getDatabaseMetadata() {
-  const db = getDb();
-  const leadCount = Number(
-    db.prepare("SELECT COUNT(*) as c FROM leads").get()?.c || 0
+export async function getDatabaseMetadata() {
+  const db = await getDb();
+  const lRows = await db.execute("SELECT COUNT(*) as c FROM leads");
+  const mRows = await db.execute("SELECT COUNT(*) as c FROM messages");
+  const aRows = await db.execute(
+    "SELECT COUNT(*) as c FROM appointments WHERE status != 'Cancelled'"
   );
-  const messageCount = Number(
-    db.prepare("SELECT COUNT(*) as c FROM messages").get()?.c || 0
-  );
-  const appointmentCount = Number(
-    db
-      .prepare("SELECT COUNT(*) as c FROM appointments WHERE status != 'Cancelled'")
-      .get()?.c || 0
-  );
-  const sizeBytes = fs.existsSync(DB_PATH) ? fs.statSync(DB_PATH).size : 0;
+
   return {
-    engine: "SQLite (node:sqlite • WAL Mode)",
-    file: "data/egosa_legal.db",
-    leadCount,
-    messageCount,
-    appointmentCount,
-    sizeBytes,
+    engine: db.label,
+    file: db.fileOrUrl,
+    mode: db.mode,
+    leadCount: Number(lRows[0]?.c || 0),
+    messageCount: Number(mRows[0]?.c || 0),
+    appointmentCount: Number(aRows[0]?.c || 0),
   };
 }
 
-export function exportSqliteSnapshot(): Buffer {
-  const db = getDb();
-  const backupPath = path.join(DATA_DIR, `egosa_backup_${Date.now()}.sqlite`);
-  const escaped = backupPath.replace(/'/g, "''");
-  db.exec(`VACUUM INTO '${escaped}';`);
-  const buffer = fs.readFileSync(backupPath);
-  fs.unlinkSync(backupPath);
-  return buffer;
+function sqlLiteral(v: unknown): string {
+  if (v === null || v === undefined) return "NULL";
+  if (typeof v === "number") return String(v);
+  return `'${String(v).replace(/'/g, "''")}'`;
+}
+
+export async function exportDatabaseBackup(): Promise<{
+  buffer: Buffer;
+  filename: string;
+  contentType: string;
+}> {
+  const db = await getDb();
+  const dateTag = new Date().toISOString().slice(0, 10);
+
+  if (db.rawLocalDb) {
+    const backupPath = path.join(
+      os.tmpdir(),
+      `egosa_backup_${Date.now()}.sqlite`
+    );
+    const escaped = backupPath.replace(/'/g, "''");
+    db.rawLocalDb.exec(`VACUUM INTO '${escaped}';`);
+    const buffer = fs.readFileSync(backupPath);
+    fs.unlinkSync(backupPath);
+    return {
+      buffer,
+      filename: `egosa-legal-${dateTag}.sqlite`,
+      contentType: "application/x-sqlite3",
+    };
+  }
+
+  // Cloud Turso mode: generate a portable SQLite .sql dump
+  const lines: string[] = [
+    "-- Egosa Legal PLLC Portable SQLite Backup",
+    "BEGIN TRANSACTION;",
+    ...SCHEMA_STATEMENTS.map((s) => `${s};`),
+  ];
+
+  for (const table of ["leads", "messages", "appointments", "settings"]) {
+    const rows = await db.execute(`SELECT * FROM ${table}`);
+    for (const r of rows) {
+      const cols = Object.keys(r);
+      const vals = cols.map((c) => sqlLiteral(r[c]));
+      lines.push(
+        `INSERT OR REPLACE INTO ${table} (${cols.join(", ")}) VALUES (${vals.join(", ")});`
+      );
+    }
+  }
+  lines.push("COMMIT;");
+
+  return {
+    buffer: Buffer.from(lines.join("\n"), "utf-8"),
+    filename: `egosa-legal-${dateTag}.sql`,
+    contentType: "application/sql; charset=utf-8",
+  };
 }

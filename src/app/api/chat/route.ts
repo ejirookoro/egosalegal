@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
         lastUserText
       );
 
-    const lead = upsertLeadSession({
+    const lead = await upsertLeadSession({
       sessionId,
       intake: aiResult.extractedIntake,
       priority: aiResult.priority,

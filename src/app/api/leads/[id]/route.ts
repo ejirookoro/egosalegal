@@ -10,8 +10,6 @@ export async function PATCH(
     const { id } = await context.params;
     const body = await req.json();
 
-    // Public visitors may only mark their own lead forwarded or consultationClicked;
-    // status/priority/notes mutations require admin authorization when ADMIN_PASSCODE is set.
     const isAdminOnlyMutation =
       body.status !== undefined ||
       body.priority !== undefined ||
@@ -21,7 +19,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const updated = updateLeadById(id, {
+    const updated = await updateLeadById(id, {
       status: body.status,
       priority: body.priority,
       notes: body.notes,
@@ -51,7 +49,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await context.params;
-  const ok = deleteLeadById(id);
+  const ok = await deleteLeadById(id);
   if (!ok) {
     return NextResponse.json({ error: "Lead not found." }, { status: 404 });
   }

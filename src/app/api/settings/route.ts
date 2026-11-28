@@ -4,7 +4,7 @@ import { getSettings, updateSettings } from "@/lib/lead-store";
 import { isAdminAuthorized } from "@/lib/security";
 
 export async function GET() {
-  const settings = getSettings();
+  const settings = await getSettings();
   const aiProvider = getConfiguredProviderInfo();
   return NextResponse.json({ settings, aiProvider });
 }
@@ -15,7 +15,7 @@ export async function PATCH(req: NextRequest) {
   }
   try {
     const body = await req.json();
-    const settings = updateSettings({
+    const settings = await updateSettings({
       firmName: body.firmName,
       domain: body.domain,
       firmEmail: body.firmEmail,
