@@ -151,9 +151,24 @@ async function createTursoAdapter(url: string, authToken?: string): Promise<Asyn
 }
 
 async function createLocalSqliteAdapter(): Promise<AsyncDbAdapter> {
-  const sqliteMod = eval("require")("node:sqlite") as {
-    DatabaseSync: new (filename: string) => NodeSqliteDb;
-  };
+  let sqliteMod: { DatabaseSync: new (filename: string) => NodeSqliteDb } | null =
+    null;
+  try {
+    sqliteMod = eval("require")("node:sqlite");
+  } catch {
+    sqliteMod = null;
+  }
+
+  // Graceful fallback if deployed on Node < 22.5 before TURSO_DATABASE_URL is attached
+  if (!sqliteMod) {
+    return {
+      mode: "tmp-sqlite",
+      label: "Awaiting TURSO_DATABASE_URL on Vercel (Node < 22 fallback)",
+      fileOrUrl: "Connect Turso in Vercel Storage/Env Vars",
+      execute: async () => [],
+      executeRun: async () => ({ changes: 0 }),
+    };
+  }
 
   let dbPath = path.join(process.cwd(), "data", "egosa_legal.db");
   let isTmpFallback = false;

@@ -1,41 +1,39 @@
-# Free Persistent Hosting Guide (`egosalegal.com`)
+# Vercel + Turso + Hostinger DNS Setup Guide (`egosalegal.com`)
 
-Your repository (`https://github.com/ejirookoro/egosalegal`) is pre-configured to deploy for **\$0/month** with **permanent SQLite persistence** while keeping your domain and email (`contact@egosalegal.com`, `billing@egosalegal.com`) at **Hostinger**.
-
----
-
-## Step 1: Create Your Free Cloud SQLite Database (Turso — 60 Seconds, \$0)
-1. Sign in free with GitHub at **https://app.turso.tech** (no credit card required; includes **5 GB** persistent SQLite).
-2. Click **Create Database** → name it `egosa-legal` → click **Create**.
-3. Click **Generate Token** (Read & Write) and copy:
-   - `TURSO_DATABASE_URL` (looks like `libsql://egosa-legal-yourname.turso.io`)
-   - `TURSO_AUTH_TOKEN`
-
-*(Note: All tables—`leads`, `messages`, `appointments`, `settings`—are created automatically on first request!)*
+Your repository (`https://github.com/ejirookoro/egosalegal`) is pre-wired for **Vercel + Turso Cloud SQLite** (`TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`)—including automatic table creation (`leads`, `messages`, `appointments`, `settings`) on first request.
 
 ---
 
-## Step 2: Deploy Free on **Netlify** (or **Vercel**)
-1. Sign in with GitHub at **https://app.netlify.com** (or **https://vercel.com**).
-2. Click **Add new site → Import an existing project → GitHub → `ejirookoro/egosalegal`**.
-3. Before clicking Deploy, add these **Environment Variables**:
+## Step 1: Import Project on Vercel (1 Minute)
+1. Go to **https://vercel.com/new** and sign in with GitHub.
+2. Import **`ejirookoro/egosalegal`**.
+3. Expand **Environment Variables** and paste the keys from your local `.env`:
    - `domain` = `egosalegal.com`
-   - `TURSO_DATABASE_URL` = *(from Step 1)*
-   - `TURSO_AUTH_TOKEN` = *(from Step 1)*
-   - `ADMIN_PASSCODE` = *(choose your private passcode for `/admin`)*
-   - `GROQ_API_KEY` = *(optional free key from https://console.groq.com/keys for Llama 3.3 70B)*
-4. Click **Deploy**.
+   - `ADMIN_PASSCODE` = *(your private `/admin` passcode)*
+   - `GROQ_API_KEY` = *(your free Groq Llama 3.3 70B key)*
+   - `GROQ_MODEL` = `llama-3.3-70b-versatile`
+   - *(Optional)* `GEMINI_API_KEY`, `INTAKE_WEBHOOK_URL`
+4. Click **Deploy** (your initial deploy succeeds immediately, even before Step 2!).
 
 ---
 
-## Step 3: Point `egosalegal.com` in **Hostinger** (Keeps Email Working!)
-1. In Netlify/Vercel, go to **Domain Management → Add Custom Domain → `egosalegal.com`**.
-2. Open **Hostinger hPanel → Domains → `egosalegal.com` → DNS / Nameservers**:
-   - **Do NOT delete your `MX` or `TXT` (SPF/DKIM) records**—that keeps `contact@egosalegal.com` and `billing@egosalegal.com` working without interruption!
-   - Update only the `@` **`A` record** and `www` **`CNAME` record** to the IP/target shown by Netlify (`75.2.60.5`) or Vercel (`76.76.21.21`).
-3. SSL activates automatically within a few minutes.
+## Step 2: Attach Free Persistent **Turso SQLite** Inside Vercel (1 Click, \$0)
+You don't even have to copy-paste database tokens manually—Vercel has a native Turso integration:
+1. Open your newly deployed project in the **Vercel Dashboard** → click the **Storage** tab → **Connect Store / Browse Marketplace** → select **Turso**.
+2. Choose the **Free (\$0/mo)** plan, name your database `egosa-legal`, and connect it to your `egosalegal` project.
+3. Vercel **automatically injects `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`** into your project!
+4. Go to **Deployments** → click **Redeploy** on the latest build so the live functions pick up the new Turso database variables.
+
+*(To also connect your local dev machine to the same cloud database later, you can optionally paste `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` into your local `.env`, or leave them blank locally to keep using `data/egosa_legal.db`.)*
 
 ---
 
-## Alternative: Direct Hostinger Node.js / VPS Deploy
-If your Hostinger plan includes **Node.js Web Apps** (Business/Cloud plans) or a **Hostinger VPS**, connect `ejirookoro/egosalegal` directly in Hostinger with **Node 22+**—it will automatically use local persistent `data/egosa_legal.db` even without Turso.
+## Step 3: Point `egosalegal.com` from **Hostinger** to **Vercel** (Keeps Email Working!)
+1. In your Vercel project → **Settings → Domains** → add **`egosalegal.com`** and **`www.egosalegal.com`**.
+2. Log into **Hostinger hPanel → Domains → `egosalegal.com` → DNS / Nameservers → DNS Records**:
+   - **IMPORTANT:** Keep all existing **`MX`** and **`TXT`** (`v=spf1...`, DKIM) records untouched so `contact@egosalegal.com` and `billing@egosalegal.com` keep working without interruption!
+   - Edit/add the **`A`** record for `@`:
+     - **Type:** `A` | **Name:** `@` | **Points to:** `76.76.21.21` (or the exact IP Vercel displays)
+   - Edit/add the **`CNAME`** record for `www`:
+     - **Type:** `CNAME` | **Name:** `www` | **Points to:** `cname.vercel-dns.com` (or the exact CNAME Vercel displays)
+3. Within 5–15 minutes, Vercel automatically provisions your free HTTPS SSL certificate for `https://egosalegal.com`.
