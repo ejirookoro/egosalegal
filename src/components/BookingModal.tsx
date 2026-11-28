@@ -58,7 +58,7 @@ function buildIcsContent(appt: AppointmentRecord): string {
   const cleanDate = appt.dateIso.replace(/-/g, "");
   const startClean = appt.startTime.replace(":", "") + "00";
   const endClean = appt.endTime.replace(":", "") + "00";
-  const hostEmail = appt.hostEmail || "omogracie@gmail.com";
+  const firmEmail = "contact@egosalegal.com";
   const videoLine = appt.meetingUrl ? `\\nVideo Consultation Link: ${appt.meetingUrl}` : "";
   const stamp = new Date()
     .toISOString()
@@ -70,18 +70,15 @@ function buildIcsContent(appt: AppointmentRecord): string {
     "VERSION:2.0",
     "PRODID:-//Egosa Legal PLLC//Consultation Scheduler//EN",
     "CALSCALE:GREGORIAN",
-    "METHOD:REQUEST",
     "BEGIN:VEVENT",
     `UID:${appt.id}@egosalegal.com`,
     `DTSTAMP:${stamp}`,
     `DTSTART;TZID=${appt.timezone}:${cleanDate}T${startClean}`,
     `DTEND;TZID=${appt.timezone}:${cleanDate}T${endClean}`,
-    `ORGANIZER;CN="Egosa Legal PLLC":mailto:${hostEmail}`,
-    `ATTENDEE;CN="${appt.clientName}";RSVP=TRUE:mailto:${appt.email}`,
-    `ATTENDEE;CN="Egosa Legal Counsel";RSVP=TRUE:mailto:${hostEmail}`,
+    `ORGANIZER;CN="Egosa Legal PLLC":mailto:${firmEmail}`,
     `SUMMARY:Legal Consultation — Egosa Legal PLLC (${appt.matterType})`,
     `LOCATION:${appt.meetingUrl || "Egosa Legal PLLC Video Consultation"}`,
-    `DESCRIPTION:Preliminary Legal Consultation with Egosa Legal PLLC.${videoLine}\\nClient: ${appt.clientName} (${appt.phone})\\nMatter: ${appt.matterType}\\nHost Calendar: ${hostEmail}\\nInquiries: contact@egosalegal.com`,
+    `DESCRIPTION:Preliminary Legal Consultation with Egosa Legal PLLC.${videoLine}\\nClient: ${appt.clientName} (${appt.phone})\\nMatter: ${appt.matterType}\\nInquiries: ${firmEmail}`,
     "STATUS:CONFIRMED",
     "END:VEVENT",
     "END:VCALENDAR",
@@ -92,13 +89,12 @@ function buildGoogleCalendarUrl(appt: AppointmentRecord): string {
   const cleanDate = appt.dateIso.replace(/-/g, "");
   const startClean = appt.startTime.replace(":", "") + "00";
   const endClean = appt.endTime.replace(":", "") + "00";
-  const hostEmail = appt.hostEmail || "omogracie@gmail.com";
   const title = `Legal Consultation — Egosa Legal PLLC (${appt.matterType})`;
   const details = [
     "Preliminary Legal Consultation with Egosa Legal PLLC.",
     appt.meetingUrl ? `Join Video Consultation: ${appt.meetingUrl}` : "",
-    `Client: ${appt.clientName} (${appt.phone})`,
     `Matter: ${appt.matterType}`,
+    "Inquiries: contact@egosalegal.com",
   ]
     .filter(Boolean)
     .join("\n");
@@ -110,7 +106,6 @@ function buildGoogleCalendarUrl(appt: AppointmentRecord): string {
     ctz: appt.timezone || "America/Chicago",
     details,
     location: appt.meetingUrl || "Video Consultation",
-    add: hostEmail,
   });
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }

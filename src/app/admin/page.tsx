@@ -94,7 +94,6 @@ export default function AdminDashboardPage() {
     domain: "egosalegal.com",
     firmEmail: "contact@egosalegal.com",
     billingEmail: "billing@egosalegal.com",
-    calendarHostEmail: "omogracie@gmail.com",
     videoMeetingUrl: "",
     location: "San Antonio, Texas (Consultations by Appointment)",
     officeHours: "By Appointment • Monday – Friday",
@@ -648,61 +647,41 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 pt-2 border-t border-stone-100">
-                <div className="md:col-span-4">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Google Calendar / Meet Host Email
+              <div className="pt-2 border-t border-stone-100">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Google Meet or Whereby Consultation Room URL (Only contact@egosalegal.com is ever shown publicly)
                   </label>
-                  <input
-                    value={settings.calendarHostEmail}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        calendarHostEmail: e.target.value,
-                      })
-                    }
-                    placeholder="omogracie@gmail.com"
-                    className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div className="md:col-span-8">
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                    <label className="block text-xs font-semibold text-slate-700">
-                      Google Meet or Whereby Consultation Room URL
-                    </label>
-                    <div className="flex items-center gap-3 text-[11px]">
-                      <a
-                        href={`https://meet.google.com/?authuser=${encodeURIComponent(
-                          settings.calendarHostEmail || "omogracie@gmail.com"
-                        )}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-semibold text-[#9A7632] hover:underline"
-                      >
-                        Create Google Meet ({settings.calendarHostEmail || "omogracie@gmail.com"}) ↗
-                      </a>
-                      <a
-                        href="https://whereby.com/user/signup"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-semibold text-slate-600 hover:underline"
-                      >
-                        Create Whereby Room ↗
-                      </a>
-                    </div>
+                  <div className="flex items-center gap-3 text-[11px]">
+                    <a
+                      href="https://meet.google.com/landing"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold text-[#9A7632] hover:underline"
+                    >
+                      Create Google Meet Link ↗
+                    </a>
+                    <a
+                      href="https://whereby.com/user/signup"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold text-slate-600 hover:underline"
+                    >
+                      Create Whereby Room ↗
+                    </a>
                   </div>
-                  <input
-                    value={settings.videoMeetingUrl}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        videoMeetingUrl: e.target.value,
-                      })
-                    }
-                    placeholder="e.g. https://meet.google.com/abc-defg-hij (leave blank to auto-generate unique encrypted room per booking)"
-                    className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
-                  />
                 </div>
+                <input
+                  value={settings.videoMeetingUrl}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      videoMeetingUrl: e.target.value,
+                    })
+                  }
+                  placeholder="e.g. https://meet.google.com/abc-defg-hij or https://egosalegal.whereby.com/consultation"
+                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                />
               </div>
 
               <div className="rounded-xl bg-[#080E1A] text-slate-200 p-4 space-y-2">

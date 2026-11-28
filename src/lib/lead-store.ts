@@ -805,7 +805,6 @@ export async function getSettings(): Promise<FirmSettings> {
     domain: process.env.domain || "egosalegal.com",
     firmEmail: "contact@egosalegal.com",
     billingEmail: "billing@egosalegal.com",
-    calendarHostEmail: process.env.CALENDAR_HOST_EMAIL || "omogracie@gmail.com",
     videoMeetingUrl: process.env.VIDEO_MEETING_URL || "",
     location: "San Antonio, Texas (Consultations by Appointment)",
     officeHours: "By Appointment • Monday – Friday",
@@ -894,7 +893,6 @@ function rowToAppointment(row: Record<string, unknown>): AppointmentRecord {
     opposingParty: strOrUndef(row.opposing_party),
     notes: strOrUndef(row.notes),
     meetingUrl: strOrUndef(row.meeting_url),
-    hostEmail: strOrUndef(row.host_email) || "omogracie@gmail.com",
     escalated: Boolean(Number(row.escalated)),
     createdAt: String(row.created_at),
   };
@@ -1082,7 +1080,7 @@ export async function createAppointment(params: {
     configuredRoom && configuredRoom.startsWith("http")
       ? configuredRoom
       : `https://meet.jit.si/EgosaLegal-${params.dateIso.replace(/-/g, "")}-${roomToken}`;
-  const hostEmail = settings.calendarHostEmail?.trim() || "omogracie@gmail.com";
+  const hostEmail = settings.firmEmail?.trim() || "contact@egosalegal.com";
 
   try {
     await db.executeRun(
