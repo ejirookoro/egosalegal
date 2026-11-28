@@ -40,9 +40,9 @@ const STATE_ABBR_MAP: Record<string, string> = {
 export function getConfiguredProviderInfo() {
   if (process.env.GROQ_API_KEY) {
     return {
-      active: "Groq Cloud (Open-Source Llama 3.3 70B)",
+      active: "Groq Cloud (Open-Source GPT-OSS 120B)",
       mode: "llm",
-      model: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
+      model: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
     };
   }
   if (process.env.GEMINI_API_KEY) {
@@ -654,11 +654,11 @@ export async function generateAssistantResponse(params: {
 
   try {
     if (process.env.GROQ_API_KEY) {
-      usedProvider = `Groq (${process.env.GROQ_MODEL || "llama-3.3-70b-versatile"})`;
+      usedProvider = `Groq (${process.env.GROQ_MODEL || "openai/gpt-oss-120b"})`;
       llmJson = await callOpenAiCompatible({
         url: "https://api.groq.com/openai/v1/chat/completions",
         apiKey: process.env.GROQ_API_KEY,
-        model: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
+        model: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
         providerLabel: "Groq",
         messages,
         existingIntake: heuristicIntake,

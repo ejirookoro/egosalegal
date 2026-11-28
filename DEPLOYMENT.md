@@ -10,8 +10,8 @@ Your repository (`https://github.com/ejirookoro/egosalegal`) is pre-wired for **
 3. Expand **Environment Variables** and paste the keys from your local `.env`:
    - `domain` = `egosalegal.com`
    - `ADMIN_PASSCODE` = *(your private `/admin` passcode)*
-   - `GROQ_API_KEY` = *(your free Groq Llama 3.3 70B key)*
-   - `GROQ_MODEL` = `llama-3.3-70b-versatile`
+   - `GROQ_API_KEY` = *(your free Groq GPT-OSS 120B key)*
+   - `GROQ_MODEL` = `openai/gpt-oss-120b`
    - *(Optional)* `GEMINI_API_KEY`, `INTAKE_WEBHOOK_URL`
 4. Click **Deploy** (your initial deploy succeeds immediately, even before Step 2!).
 

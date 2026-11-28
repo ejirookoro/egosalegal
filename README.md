@@ -18,6 +18,6 @@ npm run dev
 ## Free / Open-Source AI Configuration (Optional)
 
 Works out of the box with zero API keys via the built-in Egosa Guided Intake & Escalation Engine. To connect a free cloud LLM, add any one key to `.env` (see `.env.example`):
-- **Groq Cloud — Open-Source Meta Llama 3.3 70B (`GROQ_API_KEY`)**
+- **Groq Cloud — Open-Source OpenAI GPT-OSS 120B (open-weight) (`GROQ_API_KEY`)**
 - **Google Gemini Free Tier (`GEMINI_API_KEY`)**
 - **OpenRouter Free Open-Source Models (`OPENROUTER_API_KEY`)** or **Ollama (`OLLAMA_BASE_URL`)**
