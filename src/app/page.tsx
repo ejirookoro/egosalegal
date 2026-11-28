@@ -31,6 +31,12 @@ import { FIRM_INFO } from "@/lib/knowledge";
 import { IntakeData } from "@/lib/types";
 import AssistantWidget from "@/components/AssistantWidget";
 import BookingModal from "@/components/BookingModal";
+import {
+  AnimatedContractExecution,
+  AnimatedScalesSeal,
+  LegalPracticeMarquee,
+  RevealOnScroll,
+} from "@/components/LegalAnimations";
 
 const PRACTICE_ICONS = [
   Building2,
@@ -150,19 +156,19 @@ export default function HomePage() {
           </Link>
 
           <nav className="hidden xl:flex items-center gap-6 2xl:gap-8 text-sm font-medium text-slate-300">
-            <a href="#practice-areas" className="whitespace-nowrap hover:text-[#D4AF63] transition">
+            <a href="#practice-areas" className="nav-legal-link whitespace-nowrap hover:text-[#D4AF63] transition">
               Practice Areas
             </a>
-            <a href="#education-hub" className="whitespace-nowrap hover:text-[#D4AF63] transition">
+            <a href="#education-hub" className="nav-legal-link whitespace-nowrap hover:text-[#D4AF63] transition">
               Legal Education
             </a>
-            <a href="#approach" className="whitespace-nowrap hover:text-[#D4AF63] transition">
+            <a href="#approach" className="nav-legal-link whitespace-nowrap hover:text-[#D4AF63] transition">
               Our Approach
             </a>
-            <a href="#consultation-process" className="whitespace-nowrap hover:text-[#D4AF63] transition">
+            <a href="#consultation-process" className="nav-legal-link whitespace-nowrap hover:text-[#D4AF63] transition">
               Consultations
             </a>
-            <a href="#faq" className="whitespace-nowrap hover:text-[#D4AF63] transition">
+            <a href="#faq" className="nav-legal-link whitespace-nowrap hover:text-[#D4AF63] transition">
               FAQs
             </a>
           </nav>
@@ -277,7 +283,7 @@ export default function HomePage() {
 
               <h1 className="font-editorial text-5xl sm:text-6xl lg:text-[64px] font-semibold tracking-tight leading-[1.05]">
                 Business &amp; Personal Counsel{" "}
-                <span className="italic text-[#D4AF63] font-normal">
+                <span className="italic brass-shimmer-text font-normal">
                   With Clarity.
                 </span>
               </h1>
@@ -360,15 +366,20 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Right Architectural Law Library Photography */}
+            {/* Right Architectural Law Library Photography + Animated Scales of Justice Seal */}
             <div className="lg:col-span-5">
               <div className="relative">
+                {/* Floating Animated Scales of Justice Jurisprudential Seal */}
+                <div className="hidden sm:block absolute -top-10 -right-8 z-20 w-36 h-36 pointer-events-none">
+                  <AnimatedScalesSeal className="w-full h-full drop-shadow-2xl" />
+                </div>
+
                 <div className="absolute -inset-2 rounded-3xl bg-gradient-to-tr from-[#D4AF63]/25 via-transparent to-white/10 blur-md pointer-events-none" />
                 <div className="relative rounded-2xl overflow-hidden border border-white/15 bg-[#0F1829] shadow-2xl aspect-[4/5]">
                   <img
                     src="/images/hero-law-office.jpg"
                     alt="Modern executive law library and conference suite at Egosa Legal PLLC"
-                    className="w-full h-full object-cover object-center"
+                    className="w-full h-full object-cover object-center animate-editorial-zoom"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#080E1A] via-[#080E1A]/25 to-transparent" />
 
@@ -398,8 +409,12 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* Seamless Animated Legal Practice Marquee */}
+      <LegalPracticeMarquee />
+
       {/* Editorial Dual Focus: Business Counsel & Personal/Real Estate Law */}
       <section id="counsel-pillars" className="py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <RevealOnScroll>
         <div className="flex flex-col md:flex-row md:items-end justify-between mb-12 gap-6">
           <div className="max-w-2xl">
             <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#9A7632] mb-2.5">
@@ -413,6 +428,7 @@ export default function HomePage() {
             Whether structuring a corporate transaction, negotiating high-value contracts, closing real estate, or safeguarding family wealth, our firm brings disciplined clarity to complex matters.
           </p>
         </div>
+        </RevealOnScroll>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {/* Business & Corporate Law Feature Card */}
@@ -544,9 +560,9 @@ export default function HomePage() {
             {FIRM_INFO.practiceAreas.map((area, idx) => {
               const Icon = PRACTICE_ICONS[idx % PRACTICE_ICONS.length];
               return (
+                <RevealOnScroll key={area.title} delayMs={(idx % 4) * 80}>
                 <div
-                  key={area.title}
-                  className="group rounded-2xl bg-[#FAF8F5] hover:bg-[#080E1A] border border-stone-200/90 hover:border-[#080E1A] p-6 flex flex-col justify-between transition duration-300"
+                  className="h-full group rounded-2xl bg-[#FAF8F5] hover:bg-[#080E1A] border border-stone-200/90 hover:border-[#080E1A] hover:-translate-y-1 p-6 flex flex-col justify-between transition duration-300"
                 >
                   <div>
                     <div className="flex items-center justify-between mb-5">
@@ -573,9 +589,10 @@ export default function HomePage() {
                     className="mt-6 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#9A7632] group-hover:text-[#D4AF63] transition cursor-pointer"
                   >
                     Inquire Now
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
                   </button>
                 </div>
+                </RevealOnScroll>
               );
             })}
           </div>
@@ -704,6 +721,9 @@ export default function HomePage() {
               <p className="text-sm text-slate-300 leading-relaxed">
                 Legal counsel should never feel opaque or inaccessible. We combine disciplined legal analysis with responsive technology so prospective and existing clients receive clear guidance when it matters most.
               </p>
+
+              {/* Self-Drawing Fountain-Pen Contract Signature & Official Seal Animation */}
+              <AnimatedContractExecution />
 
               <div className="rounded-2xl bg-white/[0.05] border border-[#D4AF63]/30 p-5 space-y-3 mt-4">
                 <div className="flex items-center gap-2 text-[#D4AF63] text-xs font-bold uppercase tracking-wider">
