@@ -1,6 +1,8 @@
 import fs from "fs";
 import path from "path";
 import {
+  AppointmentRecord,
+  AppointmentStatus,
   ChatMessage,
   FirmSettings,
   IntakeData,
@@ -101,6 +103,32 @@ function getDb(): SqliteDatabase {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS appointments (
+      id TEXT PRIMARY KEY,
+      lead_id TEXT REFERENCES leads(id) ON DELETE SET NULL,
+      date_iso TEXT NOT NULL,
+      start_time TEXT NOT NULL,
+      end_time TEXT NOT NULL,
+      timezone TEXT NOT NULL DEFAULT 'America/Chicago',
+      status TEXT NOT NULL DEFAULT 'Confirmed',
+      client_name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      state TEXT,
+      matter_type TEXT NOT NULL,
+      opposing_party TEXT,
+      notes TEXT,
+      escalated INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_appointment
+      ON appointments(date_iso, start_time)
+      WHERE status != 'Cancelled';
+
+    CREATE INDEX IF NOT EXISTS idx_appointments_date
+      ON appointments(date_iso ASC, start_time ASC);
   `);
 
   // Safe migration for existing databases created before opposing_party was added
@@ -630,13 +658,16 @@ export function getSettings(): FirmSettings {
   const defaults: FirmSettings = {
     firmName: "Egosa Legal PLLC",
     domain: process.env.domain || "egosalegal.com",
-    bookingUrl:
-      process.env.NEXT_PUBLIC_BOOKING_URL ||
-      "https://calendly.com/egosa-legal/consultation",
     firmEmail: "contact@egosalegal.com",
     billingEmail: "billing@egosalegal.com",
     location: "San Antonio, Texas (Consultations by Appointment)",
     officeHours: "By Appointment • Monday – Friday",
+    timezone: "America/Chicago",
+    availableDays: "1,2,3,4,5",
+    dayStartHour: "09:00",
+    dayEndHour: "17:00",
+    slotDurationMin: "30",
+    blockedDates: "",
   };
 
   const rows = db.prepare("SELECT key, value FROM settings").all();
@@ -653,7 +684,9 @@ export function getSettings(): FirmSettings {
   const stored: Partial<FirmSettings> = {};
   for (const r of rows) {
     const k = String(r.key) as keyof FirmSettings;
-    stored[k] = String(r.value);
+    if (k in defaults) {
+      stored[k] = String(r.value);
+    }
   }
   return { ...defaults, ...stored };
 }
@@ -673,6 +706,299 @@ export function updateSettings(patch: Partial<FirmSettings>): FirmSettings {
   return next;
 }
 
+function parseTimeMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(":").map((n) => parseInt(n, 10));
+  return (isNaN(h) ? 9 : h) * 60 + (isNaN(m) ? 0 : m);
+}
+
+function formatMinutesToHHMM(totalMin: number): string {
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+export function formatTime12h(hhmm: string): string {
+  const [hStr, mStr] = hhmm.split(":");
+  const h = parseInt(hStr, 10);
+  const period = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${mStr || "00"} ${period}`;
+}
+
+function rowToAppointment(row: Record<string, unknown>): AppointmentRecord {
+  const strOrUndef = (v: unknown) =>
+    typeof v === "string" && v.length > 0 ? v : undefined;
+
+  return {
+    id: String(row.id),
+    leadId: strOrUndef(row.lead_id),
+    dateIso: String(row.date_iso),
+    startTime: String(row.start_time),
+    endTime: String(row.end_time),
+    timezone: String(row.timezone || "America/Chicago"),
+    status: (row.status as AppointmentStatus) || "Confirmed",
+    clientName: String(row.client_name),
+    email: String(row.email),
+    phone: String(row.phone),
+    state: strOrUndef(row.state),
+    matterType: String(row.matter_type),
+    opposingParty: strOrUndef(row.opposing_party),
+    notes: strOrUndef(row.notes),
+    escalated: Boolean(row.escalated),
+    createdAt: String(row.created_at),
+  };
+}
+
+export function getAppointments(): AppointmentRecord[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      "SELECT * FROM appointments ORDER BY date_iso ASC, start_time ASC"
+    )
+    .all();
+  return rows.map(rowToAppointment);
+}
+
+export function getAvailableSlotsForDate(dateIso: string): {
+  dateIso: string;
+  available: boolean;
+  slots: { startTime: string; endTime: string; label: string }[];
+} {
+  const db = getDb();
+  const settings = getSettings();
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) {
+    return { dateIso, available: false, slots: [] };
+  }
+
+  const [y, m, d] = dateIso.split("-").map(Number);
+  const dateObj = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const dayOfWeek = dateObj.getUTCDay(); // 0=Sun..6=Sat
+
+  const allowedDays = settings.availableDays
+    .split(",")
+    .map((s) => parseInt(s.trim(), 10))
+    .filter((n) => !isNaN(n));
+
+  const blockedSet = new Set(
+    settings.blockedDates
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+
+  // Disallow dates in the past (compared against today's YYYY-MM-DD in local/CT)
+  const todayIso = new Date().toLocaleDateString("en-CA", {
+    timeZone: settings.timezone || "America/Chicago",
+  });
+
+  if (
+    dateIso < todayIso ||
+    !allowedDays.includes(dayOfWeek) ||
+    blockedSet.has(dateIso)
+  ) {
+    return { dateIso, available: false, slots: [] };
+  }
+
+  const startMin = parseTimeMinutes(settings.dayStartHour || "09:00");
+  const endMin = parseTimeMinutes(settings.dayEndHour || "17:00");
+  const duration = Math.max(
+    15,
+    parseInt(settings.slotDurationMin || "30", 10) || 30
+  );
+
+  const bookedRows = db
+    .prepare(
+      "SELECT start_time FROM appointments WHERE date_iso = ? AND status != 'Cancelled'"
+    )
+    .all(dateIso);
+  const bookedStarts = new Set(bookedRows.map((r) => String(r.start_time)));
+
+  // If booking for today, filter out past hours in firm timezone
+  let nowMinutesInTz = -1;
+  if (dateIso === todayIso) {
+    const nowParts = new Intl.DateTimeFormat("en-US", {
+      timeZone: settings.timezone || "America/Chicago",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(new Date());
+    const hh = parseInt(
+      nowParts.find((p) => p.type === "hour")?.value || "0",
+      10
+    );
+    const mm = parseInt(
+      nowParts.find((p) => p.type === "minute")?.value || "0",
+      10
+    );
+    nowMinutesInTz = hh * 60 + mm + 30; // 30-min buffer
+  }
+
+  const slots: { startTime: string; endTime: string; label: string }[] = [];
+  for (let t = startMin; t + duration <= endMin; t += duration) {
+    // Skip 12:00-13:00 lunch hour if day spans across noon
+    if (t >= 12 * 60 && t < 13 * 60 && endMin - startMin >= 360) {
+      continue;
+    }
+    if (nowMinutesInTz >= 0 && t < nowMinutesInTz) {
+      continue;
+    }
+    const st = formatMinutesToHHMM(t);
+    const et = formatMinutesToHHMM(t + duration);
+    if (!bookedStarts.has(st)) {
+      slots.push({
+        startTime: st,
+        endTime: et,
+        label: formatTime12h(st),
+      });
+    }
+  }
+
+  return {
+    dateIso,
+    available: slots.length > 0,
+    slots,
+  };
+}
+
+export function createAppointment(params: {
+  leadId?: string;
+  sessionId?: string;
+  dateIso: string;
+  startTime: string;
+  clientName: string;
+  email: string;
+  phone: string;
+  state?: string;
+  matterType: string;
+  opposingParty?: string;
+  notes?: string;
+  escalated?: boolean;
+}): { appointment?: AppointmentRecord; conflict?: boolean } {
+  const db = getDb();
+  const settings = getSettings();
+  const duration = Math.max(
+    15,
+    parseInt(settings.slotDurationMin || "30", 10) || 30
+  );
+  const startMin = parseTimeMinutes(params.startTime);
+  const endTime = formatMinutesToHHMM(startMin + duration);
+
+  // Verify slot is still open
+  const existing = db
+    .prepare(
+      "SELECT id FROM appointments WHERE date_iso = ? AND start_time = ? AND status != 'Cancelled'"
+    )
+    .get(params.dateIso, params.startTime);
+
+  if (existing) {
+    return { conflict: true };
+  }
+
+  const slotLabel = `${params.dateIso} at ${formatTime12h(params.startTime)} CT`;
+  let linkedLeadId = params.leadId;
+
+  // Link to existing lead or create a lead in SQLite automatically
+  if (linkedLeadId && getLeadById(linkedLeadId)) {
+    updateLeadById(linkedLeadId, {
+      status: "Consultation Scheduled",
+      forwarded: true,
+      consultationClicked: true,
+      intake: {
+        clientName: params.clientName,
+        email: params.email,
+        phone: params.phone,
+        state: params.state,
+        matterType: params.matterType,
+        opposingParty: params.opposingParty,
+        preferredConsultationTime: slotLabel,
+        summary: params.notes,
+      },
+    });
+  } else {
+    const createdLead = upsertLeadSession({
+      sessionId:
+        params.sessionId ||
+        `cal_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      priority: params.escalated ? "HIGH" : "MEDIUM",
+      escalated: Boolean(params.escalated),
+      escalationReasons: params.escalated ? ["Priority Calendar Booking"] : [],
+      forwarded: true,
+      consultationClicked: true,
+      messages: [],
+      intake: {
+        clientName: params.clientName,
+        email: params.email,
+        phone: params.phone,
+        state: params.state,
+        matterType: params.matterType,
+        opposingParty: params.opposingParty,
+        urgency: params.escalated ? "Urgent — Priority Consultation" : "Scheduled Consultation",
+        preferredContactMethod: "Calendar Appointment",
+        preferredConsultationTime: slotLabel,
+        summary: params.notes || `Consultation booked for ${slotLabel}`,
+      },
+    });
+    updateLeadById(createdLead.id, { status: "Consultation Scheduled" });
+    linkedLeadId = createdLead.id;
+  }
+
+  const apptId = `appt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const now = new Date().toISOString();
+
+  try {
+    db.prepare(`
+      INSERT INTO appointments (
+        id, lead_id, date_iso, start_time, end_time, timezone, status,
+        client_name, email, phone, state, matter_type, opposing_party,
+        notes, escalated, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 'Confirmed', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      apptId,
+      linkedLeadId || null,
+      params.dateIso,
+      params.startTime,
+      endTime,
+      settings.timezone || "America/Chicago",
+      params.clientName.trim(),
+      params.email.trim(),
+      params.phone.trim(),
+      params.state?.trim() || null,
+      params.matterType.trim(),
+      params.opposingParty?.trim() || null,
+      params.notes?.trim() || null,
+      params.escalated ? 1 : 0,
+      now
+    );
+  } catch {
+    return { conflict: true };
+  }
+
+  const saved = db
+    .prepare("SELECT * FROM appointments WHERE id = ?")
+    .get(apptId);
+  return { appointment: saved ? rowToAppointment(saved) : undefined };
+}
+
+export function updateAppointmentStatus(
+  id: string,
+  status: AppointmentStatus
+): AppointmentRecord | null {
+  const db = getDb();
+  const res = db
+    .prepare("UPDATE appointments SET status = ? WHERE id = ?")
+    .run(status, id);
+  if (res.changes === 0) return null;
+  const row = db.prepare("SELECT * FROM appointments WHERE id = ?").get(id);
+  return row ? rowToAppointment(row) : null;
+}
+
+export function deleteAppointmentById(id: string): boolean {
+  const db = getDb();
+  const res = db.prepare("DELETE FROM appointments WHERE id = ?").run(id);
+  return res.changes > 0;
+}
+
 export function getDatabaseMetadata() {
   const db = getDb();
   const leadCount = Number(
@@ -681,12 +1007,18 @@ export function getDatabaseMetadata() {
   const messageCount = Number(
     db.prepare("SELECT COUNT(*) as c FROM messages").get()?.c || 0
   );
+  const appointmentCount = Number(
+    db
+      .prepare("SELECT COUNT(*) as c FROM appointments WHERE status != 'Cancelled'")
+      .get()?.c || 0
+  );
   const sizeBytes = fs.existsSync(DB_PATH) ? fs.statSync(DB_PATH).size : 0;
   return {
     engine: "SQLite (node:sqlite • WAL Mode)",
     file: "data/egosa_legal.db",
     leadCount,
     messageCount,
+    appointmentCount,
     sizeBytes,
   };
 }

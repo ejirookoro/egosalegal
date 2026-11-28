@@ -70,9 +70,6 @@ export default function HomePage() {
     FIRM_INFO.educationTopics[0].id
   );
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
-  const [bookingUrl, setBookingUrl] = useState(
-    "https://calendly.com/egosa-legal/consultation"
-  );
   const [firmEmail, setFirmEmail] = useState("contact@egosalegal.com");
   const [firmLocation, setFirmLocation] = useState(
     "San Antonio, Texas • Consultations by Appointment"
@@ -89,7 +86,6 @@ export default function HomePage() {
     fetch("/api/settings")
       .then((r) => r.json())
       .then((data) => {
-        if (data?.settings?.bookingUrl) setBookingUrl(data.settings.bookingUrl);
         if (data?.settings?.firmEmail) setFirmEmail(data.settings.firmEmail);
         if (data?.settings?.location) setFirmLocation(data.settings.location);
       })
@@ -975,11 +971,10 @@ export default function HomePage() {
         }
       />
 
-      {/* Consultation Booking Modal */}
+      {/* Built-in Consultation Booking Modal */}
       <BookingModal
         isOpen={bookingModal.open}
         onClose={() => setBookingModal((prev) => ({ ...prev, open: false }))}
-        bookingUrl={bookingUrl}
         leadId={bookingModal.leadId}
         sessionId={bookingModal.sessionId}
         prefilledIntake={bookingModal.intake}

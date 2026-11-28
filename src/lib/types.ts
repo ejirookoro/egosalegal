@@ -6,6 +6,11 @@ export type LeadStatus =
   | "Consultation Scheduled"
   | "Closed";
 
+export type AppointmentStatus =
+  | "Confirmed"
+  | "Completed"
+  | "Cancelled";
+
 export interface IntakeData {
   clientName?: string;
   email?: string;
@@ -52,14 +57,38 @@ export interface LeadRecord {
   isSample?: boolean;
 }
 
+export interface AppointmentRecord {
+  id: string;
+  leadId?: string;
+  dateIso: string; // YYYY-MM-DD
+  startTime: string; // HH:MM (24h)
+  endTime: string; // HH:MM (24h)
+  timezone: string;
+  status: AppointmentStatus;
+  clientName: string;
+  email: string;
+  phone: string;
+  state?: string;
+  matterType: string;
+  opposingParty?: string;
+  notes?: string;
+  escalated: boolean;
+  createdAt: string;
+}
+
 export interface FirmSettings {
   firmName: string;
   domain: string;
-  bookingUrl: string;
   firmEmail: string;
   billingEmail: string;
   location: string;
   officeHours: string;
+  timezone: string;
+  availableDays: string; // comma-separated JS day numbers e.g. "1,2,3,4,5" (Mon-Fri)
+  dayStartHour: string; // "09:00"
+  dayEndHour: string; // "17:00"
+  slotDurationMin: string; // "30" | "45" | "60"
+  blockedDates: string; // comma-separated YYYY-MM-DD
 }
 
 export interface ChatApiResponse {

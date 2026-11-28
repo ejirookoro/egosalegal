@@ -18,11 +18,16 @@ export async function PATCH(req: NextRequest) {
     const settings = updateSettings({
       firmName: body.firmName,
       domain: body.domain,
-      bookingUrl: body.bookingUrl,
       firmEmail: body.firmEmail,
       billingEmail: body.billingEmail,
       location: body.location,
       officeHours: body.officeHours,
+      timezone: body.timezone,
+      availableDays: body.availableDays,
+      dayStartHour: body.dayStartHour,
+      dayEndHour: body.dayEndHour,
+      slotDurationMin: body.slotDurationMin,
+      blockedDates: body.blockedDates,
     });
     return NextResponse.json({ settings });
   } catch (error) {
