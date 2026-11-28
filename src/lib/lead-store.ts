@@ -108,6 +108,8 @@ const SCHEMA_STATEMENTS = [
     matter_type TEXT NOT NULL,
     opposing_party TEXT,
     notes TEXT,
+    meeting_url TEXT,
+    host_email TEXT,
     escalated INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   )`,
@@ -126,6 +128,16 @@ async function createTursoAdapter(url: string, authToken?: string): Promise<Asyn
   }
   try {
     await client.execute("ALTER TABLE leads ADD COLUMN opposing_party TEXT");
+  } catch {
+    // Column already exists
+  }
+  try {
+    await client.execute("ALTER TABLE appointments ADD COLUMN meeting_url TEXT");
+  } catch {
+    // Column already exists
+  }
+  try {
+    await client.execute("ALTER TABLE appointments ADD COLUMN host_email TEXT");
   } catch {
     // Column already exists
   }
@@ -192,6 +204,16 @@ async function createLocalSqliteAdapter(): Promise<AsyncDbAdapter> {
   }
   try {
     db.exec("ALTER TABLE leads ADD COLUMN opposing_party TEXT;");
+  } catch {
+    // Column already exists
+  }
+  try {
+    db.exec("ALTER TABLE appointments ADD COLUMN meeting_url TEXT;");
+  } catch {
+    // Column already exists
+  }
+  try {
+    db.exec("ALTER TABLE appointments ADD COLUMN host_email TEXT;");
   } catch {
     // Column already exists
   }
@@ -783,6 +805,8 @@ export async function getSettings(): Promise<FirmSettings> {
     domain: process.env.domain || "egosalegal.com",
     firmEmail: "contact@egosalegal.com",
     billingEmail: "billing@egosalegal.com",
+    calendarHostEmail: process.env.CALENDAR_HOST_EMAIL || "omogracie@gmail.com",
+    videoMeetingUrl: process.env.VIDEO_MEETING_URL || "",
     location: "San Antonio, Texas (Consultations by Appointment)",
     officeHours: "By Appointment • Monday – Friday",
     timezone: "America/Chicago",
@@ -869,6 +893,8 @@ function rowToAppointment(row: Record<string, unknown>): AppointmentRecord {
     matterType: String(row.matter_type),
     opposingParty: strOrUndef(row.opposing_party),
     notes: strOrUndef(row.notes),
+    meetingUrl: strOrUndef(row.meeting_url),
+    hostEmail: strOrUndef(row.host_email) || "omogracie@gmail.com",
     escalated: Boolean(Number(row.escalated)),
     createdAt: String(row.created_at),
   };
@@ -1050,14 +1076,21 @@ export async function createAppointment(params: {
 
   const apptId = `appt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const now = new Date().toISOString();
+  const roomToken = Math.random().toString(36).slice(2, 10);
+  const configuredRoom = settings.videoMeetingUrl?.trim();
+  const meetingUrl =
+    configuredRoom && configuredRoom.startsWith("http")
+      ? configuredRoom
+      : `https://meet.jit.si/EgosaLegal-${params.dateIso.replace(/-/g, "")}-${roomToken}`;
+  const hostEmail = settings.calendarHostEmail?.trim() || "omogracie@gmail.com";
 
   try {
     await db.executeRun(
       `INSERT INTO appointments (
         id, lead_id, date_iso, start_time, end_time, timezone, status,
         client_name, email, phone, state, matter_type, opposing_party,
-        notes, escalated, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'Confirmed', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        notes, meeting_url, host_email, escalated, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 'Confirmed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         apptId,
         linkedLeadId || null,
@@ -1072,6 +1105,8 @@ export async function createAppointment(params: {
         params.matterType.trim(),
         params.opposingParty?.trim() || null,
         params.notes?.trim() || null,
+        meetingUrl,
+        hostEmail,
         params.escalated ? 1 : 0,
         now,
       ]

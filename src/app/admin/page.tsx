@@ -21,6 +21,7 @@ import {
   Settings,
   Trash2,
   Users,
+  Video,
   X,
   XCircle,
 } from "lucide-react";
@@ -93,6 +94,8 @@ export default function AdminDashboardPage() {
     domain: "egosalegal.com",
     firmEmail: "contact@egosalegal.com",
     billingEmail: "billing@egosalegal.com",
+    calendarHostEmail: "omogracie@gmail.com",
+    videoMeetingUrl: "",
     location: "San Antonio, Texas (Consultations by Appointment)",
     officeHours: "By Appointment • Monday – Friday",
     timezone: "America/Chicago",
@@ -645,6 +648,63 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 pt-2 border-t border-stone-100">
+                <div className="md:col-span-4">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Google Calendar / Meet Host Email
+                  </label>
+                  <input
+                    value={settings.calendarHostEmail}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        calendarHostEmail: e.target.value,
+                      })
+                    }
+                    placeholder="omogracie@gmail.com"
+                    className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="md:col-span-8">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Google Meet or Whereby Consultation Room URL
+                    </label>
+                    <div className="flex items-center gap-3 text-[11px]">
+                      <a
+                        href={`https://meet.google.com/?authuser=${encodeURIComponent(
+                          settings.calendarHostEmail || "omogracie@gmail.com"
+                        )}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-semibold text-[#9A7632] hover:underline"
+                      >
+                        Create Google Meet ({settings.calendarHostEmail || "omogracie@gmail.com"}) ↗
+                      </a>
+                      <a
+                        href="https://whereby.com/user/signup"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-semibold text-slate-600 hover:underline"
+                      >
+                        Create Whereby Room ↗
+                      </a>
+                    </div>
+                  </div>
+                  <input
+                    value={settings.videoMeetingUrl}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        videoMeetingUrl: e.target.value,
+                      })
+                    }
+                    placeholder="e.g. https://meet.google.com/abc-defg-hij (leave blank to auto-generate unique encrypted room per booking)"
+                    className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
               <div className="rounded-xl bg-[#080E1A] text-slate-200 p-4 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[#D4AF63] uppercase tracking-wider">
@@ -808,6 +868,17 @@ export default function AdminDashboardPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {appt.meetingUrl && appt.status !== "Cancelled" && (
+                        <a
+                          href={appt.meetingUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#080E1A] hover:bg-slate-800 text-[#D4AF63] px-3 py-1.5 text-xs font-bold transition"
+                        >
+                          <Video className="w-3.5 h-3.5" />
+                          Join Video
+                        </a>
+                      )}
                       {appt.leadId && (
                         <button
                           onClick={() => {

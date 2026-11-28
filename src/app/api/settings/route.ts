@@ -20,6 +20,8 @@ export async function PATCH(req: NextRequest) {
       domain: body.domain,
       firmEmail: body.firmEmail,
       billingEmail: body.billingEmail,
+      calendarHostEmail: body.calendarHostEmail,
+      videoMeetingUrl: body.videoMeetingUrl,
       location: body.location,
       officeHours: body.officeHours,
       timezone: body.timezone,

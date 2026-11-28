@@ -9,7 +9,9 @@ import {
   ChevronRight,
   Clock,
   Download,
+  ExternalLink,
   ShieldAlert,
+  Video,
   X,
 } from "lucide-react";
 import { AppointmentRecord, IntakeData } from "@/lib/types";
@@ -56,6 +58,8 @@ function buildIcsContent(appt: AppointmentRecord): string {
   const cleanDate = appt.dateIso.replace(/-/g, "");
   const startClean = appt.startTime.replace(":", "") + "00";
   const endClean = appt.endTime.replace(":", "") + "00";
+  const hostEmail = appt.hostEmail || "omogracie@gmail.com";
+  const videoLine = appt.meetingUrl ? `\\nVideo Consultation Link: ${appt.meetingUrl}` : "";
   const stamp = new Date()
     .toISOString()
     .replace(/[-:]/g, "")
@@ -66,18 +70,49 @@ function buildIcsContent(appt: AppointmentRecord): string {
     "VERSION:2.0",
     "PRODID:-//Egosa Legal PLLC//Consultation Scheduler//EN",
     "CALSCALE:GREGORIAN",
+    "METHOD:REQUEST",
     "BEGIN:VEVENT",
     `UID:${appt.id}@egosalegal.com`,
     `DTSTAMP:${stamp}`,
     `DTSTART;TZID=${appt.timezone}:${cleanDate}T${startClean}`,
     `DTEND;TZID=${appt.timezone}:${cleanDate}T${endClean}`,
+    `ORGANIZER;CN="Egosa Legal PLLC":mailto:${hostEmail}`,
+    `ATTENDEE;CN="${appt.clientName}";RSVP=TRUE:mailto:${appt.email}`,
+    `ATTENDEE;CN="Egosa Legal Counsel";RSVP=TRUE:mailto:${hostEmail}`,
     `SUMMARY:Legal Consultation — Egosa Legal PLLC (${appt.matterType})`,
-    `LOCATION:Egosa Legal PLLC (San Antonio, TX — By Appointment)`,
-    `DESCRIPTION:Preliminary Legal Consultation with Egosa Legal PLLC.\\nClient: ${appt.clientName}\\nMatter: ${appt.matterType}\\nInquiries: contact@egosalegal.com`,
+    `LOCATION:${appt.meetingUrl || "Egosa Legal PLLC Video Consultation"}`,
+    `DESCRIPTION:Preliminary Legal Consultation with Egosa Legal PLLC.${videoLine}\\nClient: ${appt.clientName} (${appt.phone})\\nMatter: ${appt.matterType}\\nHost Calendar: ${hostEmail}\\nInquiries: contact@egosalegal.com`,
     "STATUS:CONFIRMED",
     "END:VEVENT",
     "END:VCALENDAR",
   ].join("\r\n");
+}
+
+function buildGoogleCalendarUrl(appt: AppointmentRecord): string {
+  const cleanDate = appt.dateIso.replace(/-/g, "");
+  const startClean = appt.startTime.replace(":", "") + "00";
+  const endClean = appt.endTime.replace(":", "") + "00";
+  const hostEmail = appt.hostEmail || "omogracie@gmail.com";
+  const title = `Legal Consultation — Egosa Legal PLLC (${appt.matterType})`;
+  const details = [
+    "Preliminary Legal Consultation with Egosa Legal PLLC.",
+    appt.meetingUrl ? `Join Video Consultation: ${appt.meetingUrl}` : "",
+    `Client: ${appt.clientName} (${appt.phone})`,
+    `Matter: ${appt.matterType}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: title,
+    dates: `${cleanDate}T${startClean}/${cleanDate}T${endClean}`,
+    ctz: appt.timezone || "America/Chicago",
+    details,
+    location: appt.meetingUrl || "Video Consultation",
+    add: hostEmail,
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
 export default function BookingModal({
@@ -650,21 +685,51 @@ export default function BookingModal({
                     {confirmedAppt.clientName} ({confirmedAppt.email})
                   </span>
                 </p>
+                {confirmedAppt.meetingUrl && (
+                  <div className="pt-2 mt-2 border-t border-stone-200 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B1324]">
+                      <Video className="w-4 h-4 text-[#9A7632]" />
+                      Video Consultation Link:
+                    </span>
+                    <a
+                      href={confirmedAppt.meetingUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#9A7632] hover:underline"
+                    >
+                      {confirmedAppt.meetingUrl.includes("meet.google.com")
+                        ? "Open Google Meet"
+                        : confirmedAppt.meetingUrl.includes("whereby.com")
+                        ? "Open Whereby Room"
+                        : "Open Video Room"}
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                <a
+                  href={buildGoogleCalendarUrl(confirmedAppt)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#D4AF63] to-[#B89043] hover:opacity-95 text-[#080E1A] font-bold px-5 py-2.5 text-xs uppercase tracking-wider transition"
+                >
+                  <Calendar className="w-4 h-4" />
+                  Add to Google Calendar
+                </a>
                 <button
                   type="button"
                   onClick={handleDownloadIcs}
                   className="inline-flex items-center gap-2 rounded-full bg-[#080E1A] hover:bg-slate-800 text-[#D4AF63] font-bold px-5 py-2.5 text-xs uppercase tracking-wider transition cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  Download Calendar Invite (.ics)
+                  Apple / Outlook (.ics)
                 </button>
                 <button
                   type="button"
                   onClick={handleCloseReset}
-                  className="rounded-full border border-stone-300 hover:border-slate-900 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-slate-700 transition cursor-pointer"
+                  className="rounded-full border border-stone-300 hover:border-slate-900 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-slate-700 transition cursor-pointer"
                 >
                   Done
                 </button>

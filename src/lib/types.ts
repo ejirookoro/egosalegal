@@ -72,6 +72,8 @@ export interface AppointmentRecord {
   matterType: string;
   opposingParty?: string;
   notes?: string;
+  meetingUrl?: string;
+  hostEmail?: string;
   escalated: boolean;
   createdAt: string;
 }
@@ -81,6 +83,8 @@ export interface FirmSettings {
   domain: string;
   firmEmail: string;
   billingEmail: string;
+  calendarHostEmail: string; // e.g. omogracie@gmail.com
+  videoMeetingUrl: string; // Reusable Google Meet or Whereby URL (auto-room fallback if blank)
   location: string;
   officeHours: string;
   timezone: string;
