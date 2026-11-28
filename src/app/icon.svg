@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#080E1A"/>
+  <rect x="3" y="3" width="58" height="58" rx="11" stroke="#D4AF63" stroke-opacity="0.45" stroke-width="1.5"/>
+  <!-- Pedestal & Pillar -->
+  <path d="M32 15V48M22 48H42M25 45H39" stroke="#D4AF63" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="32" cy="14" r="2.5" fill="#F3DFB2"/>
+  <!-- Balance Beam -->
+  <path d="M15 21H49" stroke="#F3DFB2" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- Left Scale -->
+  <path d="M15 21L10 35H20L15 21Z" stroke="#D4AF63" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M9.5 35C9.5 38.2 12 40.5 15 40.5C18 40.5 20.5 38.2 20.5 35H9.5Z" fill="#D4AF63"/>
+  <!-- Right Scale -->
+  <path d="M49 21L44 35H54L49 21Z" stroke="#D4AF63" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M43.5 35C43.5 38.2 46 40.5 49 40.5C52 40.5 54.5 38.2 54.5 35H43.5Z" fill="#D4AF63"/>
+</svg>

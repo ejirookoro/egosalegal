@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 
@@ -15,10 +15,50 @@ const cormorant = Cormorant_Garamond({
   style: ["normal", "italic"],
 });
 
+const siteDomain = process.env.domain || "egosalegal.com";
+
+export const viewport: Viewport = {
+  themeColor: "#080E1A",
+  width: "device-width",
+  initialScale: 1,
+};
+
 export const metadata: Metadata = {
-  title: "Egosa Legal PLLC | Business & Personal Law",
+  metadataBase: new URL(`https://${siteDomain}`),
+  title: {
+    default: "Egosa Legal PLLC | Business & Personal Law",
+    template: "%s | Egosa Legal PLLC",
+  },
   description:
-    "Business & Personal Counsel With Clarity. Practical, strategic legal counsel in San Antonio, Texas for companies, entrepreneurs, investors, and families.",
+    "Business & Personal Counsel With Clarity. Practical, strategic legal counsel in San Antonio, Texas for companies, entrepreneurs, real estate investors, and families.",
+  keywords: [
+    "Egosa Legal PLLC",
+    "San Antonio business lawyer",
+    "Texas LLC formation attorney",
+    "commercial contracts lawyer",
+    "asset protection Texas",
+    "estate planning wills trusts San Antonio",
+    "probate attorney Texas",
+    "real estate lawyer San Antonio",
+  ],
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    locale: "en_US",
+    url: `https://${siteDomain}`,
+    siteName: "Egosa Legal PLLC",
+    title: "Egosa Legal PLLC | Business & Personal Law",
+    description:
+      "Practical, strategic business, real estate, estate planning, and civil counsel in San Antonio, Texas.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Egosa Legal PLLC | Business & Personal Law",
+    description:
+      "Business & Personal Counsel With Clarity — San Antonio, Texas.",
+  },
 };
 
 export default function RootLayout({
