@@ -1,0 +1,702 @@
+import fs from "fs";
+import path from "path";
+import {
+  ChatMessage,
+  FirmSettings,
+  IntakeData,
+  LeadRecord,
+  LeadStatus,
+  PriorityLevel,
+} from "./types";
+
+interface SqliteStatement {
+  run: (...params: unknown[]) => { changes: number; lastInsertRowid: number | bigint };
+  get: (...params: unknown[]) => Record<string, unknown> | undefined;
+  all: (...params: unknown[]) => Record<string, unknown>[];
+}
+
+interface SqliteDatabase {
+  exec: (sql: string) => void;
+  prepare: (sql: string) => SqliteStatement;
+  close: () => void;
+}
+
+const DATA_DIR = path.join(process.cwd(), "data");
+const DB_PATH = path.join(DATA_DIR, "egosa_legal.db");
+
+let dbInstance: SqliteDatabase | null = null;
+
+function loadSqliteConstructor(): new (filename: string) => SqliteDatabase {
+  // Load Node.js built-in native SQLite module (Node 22.5+ / Node 24+)
+  const sqliteMod = eval("require")("node:sqlite") as {
+    DatabaseSync: new (filename: string) => SqliteDatabase;
+  };
+  return sqliteMod.DatabaseSync;
+}
+
+function getDb(): SqliteDatabase {
+  if (dbInstance) return dbInstance;
+
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+
+  const DatabaseSync = loadSqliteConstructor();
+  const db = new DatabaseSync(DB_PATH);
+
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS leads (
+      id TEXT PRIMARY KEY,
+      session_id TEXT UNIQUE NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      forwarded_at TEXT,
+      forwarded INTEGER NOT NULL DEFAULT 0,
+      consultation_clicked INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'New',
+      priority TEXT NOT NULL DEFAULT 'LOW',
+      escalated INTEGER NOT NULL DEFAULT 0,
+      escalation_reasons TEXT NOT NULL DEFAULT '[]',
+      client_name TEXT,
+      email TEXT,
+      phone TEXT,
+      business_name TEXT,
+      opposing_party TEXT,
+      state TEXT,
+      matter_type TEXT,
+      summary TEXT,
+      urgency TEXT,
+      representation_needed TEXT,
+      existing_attorney TEXT,
+      business_or_personal TEXT,
+      desired_outcome TEXT,
+      preferred_contact_method TEXT,
+      preferred_consultation_time TEXT,
+      notes TEXT,
+      is_sample INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_leads_priority
+      ON leads(priority, escalated, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS messages (
+      id TEXT PRIMARY KEY,
+      lead_id TEXT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+      seq INTEGER NOT NULL,
+      role TEXT NOT NULL,
+      content TEXT NOT NULL,
+      timestamp TEXT NOT NULL,
+      escalated INTEGER NOT NULL DEFAULT 0,
+      escalation_triggers TEXT NOT NULL DEFAULT '[]',
+      ready_to_forward INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_messages_lead_id
+      ON messages(lead_id, seq ASC);
+
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `);
+
+  // Safe migration for existing databases created before opposing_party was added
+  try {
+    db.exec("ALTER TABLE leads ADD COLUMN opposing_party TEXT;");
+  } catch {
+    // Column already exists
+  }
+
+  dbInstance = db;
+  seedInitialDataIfNeeded(db);
+  return db;
+}
+
+function seedInitialDataIfNeeded(db: SqliteDatabase) {
+  const countRow = db.prepare("SELECT COUNT(*) as cnt FROM leads").get();
+  const count = Number(countRow?.cnt || 0);
+  if (count > 0) return;
+
+  const now = Date.now();
+  const sample1Time = new Date(now - 1000 * 60 * 42).toISOString();
+  const sample2Time = new Date(now - 1000 * 60 * 190).toISOString();
+  const sample3Time = new Date(now - 1000 * 60 * 420).toISOString();
+
+  const insertLead = db.prepare(`
+    INSERT INTO leads (
+      id, session_id, created_at, updated_at, forwarded_at, forwarded,
+      consultation_clicked, status, priority, escalated, escalation_reasons,
+      client_name, email, phone, business_name, state, matter_type, summary,
+      urgency, representation_needed, existing_attorney, business_or_personal,
+      desired_outcome, preferred_contact_method, preferred_consultation_time,
+      notes, is_sample
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  insertLead.run(
+    "lead_sample_001",
+    "sample_session_1",
+    sample1Time,
+    sample1Time,
+    sample1Time,
+    1,
+    1,
+    "New",
+    "HIGH",
+    1,
+    JSON.stringify(["Business Partner Dispute", "Legal Notice / Demand Letter", "Legal Deadline"]),
+    "Marcus Vance",
+    "mvance@vanceindustrial.io",
+    "(210) 555-0194",
+    "Vance Industrial Supply LLC",
+    "Texas",
+    "Business / Civil Dispute",
+    "Minority co-founder served a demand letter contesting buyout valuation and requesting books-and-records inspection within 10 days.",
+    "Urgent — 10-day response deadline on demand letter",
+    "Yes",
+    "Co-founder has counsel; client seeking representation",
+    "Business",
+    "Respond to demand letter and negotiate clean membership buyout",
+    "Phone",
+    "Tomorrow morning (9:00 AM – 11:30 AM CT)",
+    null,
+    1
+  );
+
+  const insertMsg = db.prepare(`
+    INSERT INTO messages (id, lead_id, seq, role, content, timestamp, escalated, escalation_triggers, ready_to_forward)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  insertMsg.run(
+    "m_sample_1",
+    "lead_sample_001",
+    0,
+    "assistant",
+    "Welcome to Egosa Legal PLLC. I'm the firm's virtual legal assistant. How may I help you today?",
+    sample1Time,
+    0,
+    "[]",
+    0
+  );
+  insertMsg.run(
+    "m_sample_2",
+    "lead_sample_001",
+    1,
+    "user",
+    "My business partner just sent a demand letter through an attorney threatening a lawsuit over our LLC buyout and gave me a 10-day deadline.",
+    sample1Time,
+    0,
+    "[]",
+    0
+  );
+  insertMsg.run(
+    "m_sample_3",
+    "lead_sample_001",
+    2,
+    "assistant",
+    "This matter may require legal analysis by an attorney. I recommend scheduling a consultation with Egosa Legal PLLC as soon as possible.\n\nI can provide general legal information, but I am not an attorney and cannot provide legal advice. Because there is an active demand letter and a 10-day deadline, let's get your details to our team right away. May I start with your full name?",
+    sample1Time,
+    1,
+    JSON.stringify(["Business Partner Dispute", "Legal Notice / Demand Letter", "Legal Deadline"]),
+    0
+  );
+
+  insertLead.run(
+    "lead_sample_002",
+    "sample_session_2",
+    sample2Time,
+    sample2Time,
+    sample2Time,
+    1,
+    1,
+    "Consultation Scheduled",
+    "MEDIUM",
+    0,
+    "[]",
+    "Elena Rostova",
+    "elena@rostovacapital.com",
+    "(210) 555-0148",
+    "Rostova Holdings",
+    "Texas",
+    "Business & LLC Formation",
+    "Real estate investor acquiring two San Antonio multi-family properties seeking holding LLC + subsidiary asset protection structure and custom operating agreement.",
+    "Within 2–3 weeks before closing next month",
+    "Yes",
+    "No",
+    "Business",
+    "Form holding and property LLCs with strong liability separation",
+    "Email",
+    "Thursday afternoon",
+    null,
+    1
+  );
+
+  insertLead.run(
+    "lead_sample_003",
+    "sample_session_3",
+    sample3Time,
+    sample3Time,
+    sample3Time,
+    1,
+    0,
+    "Contacted",
+    "MEDIUM",
+    0,
+    "[]",
+    "David & Priya Okafor",
+    "d.okafor@familymail.org",
+    "(210) 555-0162",
+    "N/A",
+    "Texas",
+    "Estate Planning",
+    "Married couple with young children looking to set up a revocable living trust, wills, guardianship designations, and healthcare directives.",
+    "Flexible — planning this quarter",
+    "Yes",
+    "No",
+    "Personal",
+    "Comprehensive family estate plan avoiding future probate",
+    "Email",
+    "Tuesday or Wednesday after 2:00 PM",
+    null,
+    1
+  );
+}
+
+function rowToLead(row: Record<string, unknown>, messages: ChatMessage[]): LeadRecord {
+  let reasons: string[] = [];
+  try {
+    reasons = JSON.parse(String(row.escalation_reasons || "[]"));
+  } catch {
+    reasons = [];
+  }
+
+  const strOrUndef = (v: unknown) =>
+    typeof v === "string" && v.length > 0 ? v : undefined;
+
+  return {
+    id: String(row.id),
+    sessionId: String(row.session_id),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+    forwardedAt: strOrUndef(row.forwarded_at),
+    forwarded: Boolean(row.forwarded),
+    consultationClicked: Boolean(row.consultation_clicked),
+    status: (row.status as LeadStatus) || "New",
+    priority: (row.priority as PriorityLevel) || "LOW",
+    escalated: Boolean(row.escalated),
+    escalationReasons: reasons,
+    notes: strOrUndef(row.notes),
+    isSample: Boolean(row.is_sample),
+    intake: {
+      clientName: strOrUndef(row.client_name),
+      email: strOrUndef(row.email),
+      phone: strOrUndef(row.phone),
+      businessName: strOrUndef(row.business_name),
+      opposingParty: strOrUndef(row.opposing_party),
+      state: strOrUndef(row.state),
+      matterType: strOrUndef(row.matter_type),
+      summary: strOrUndef(row.summary),
+      urgency: strOrUndef(row.urgency),
+      representationNeeded: strOrUndef(row.representation_needed),
+      existingAttorney: strOrUndef(row.existing_attorney),
+      businessOrPersonal: strOrUndef(row.business_or_personal),
+      desiredOutcome: strOrUndef(row.desired_outcome),
+      preferredContactMethod: strOrUndef(row.preferred_contact_method),
+      preferredConsultationTime: strOrUndef(row.preferred_consultation_time),
+    },
+    messages,
+  };
+}
+
+function getMessagesForLead(db: SqliteDatabase, leadId: string): ChatMessage[] {
+  const rows = db
+    .prepare("SELECT * FROM messages WHERE lead_id = ? ORDER BY seq ASC")
+    .all(leadId);
+
+  return rows.map((m) => {
+    let triggers: string[] = [];
+    try {
+      triggers = JSON.parse(String(m.escalation_triggers || "[]"));
+    } catch {
+      triggers = [];
+    }
+    return {
+      id: String(m.id),
+      role: (m.role as "user" | "assistant") || "assistant",
+      content: String(m.content),
+      timestamp: String(m.timestamp),
+      escalated: Boolean(m.escalated),
+      escalationTriggers: triggers,
+      readyToForward: Boolean(m.ready_to_forward),
+    };
+  });
+}
+
+function replaceMessagesForLead(
+  db: SqliteDatabase,
+  leadId: string,
+  messages: ChatMessage[]
+) {
+  if (!messages || messages.length === 0) return;
+  db.prepare("DELETE FROM messages WHERE lead_id = ?").run(leadId);
+  const insert = db.prepare(`
+    INSERT INTO messages (
+      id, lead_id, seq, role, content, timestamp, escalated, escalation_triggers, ready_to_forward
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  messages.forEach((m, idx) => {
+    insert.run(
+      m.id || `${leadId}_msg_${idx}`,
+      leadId,
+      idx,
+      m.role,
+      m.content,
+      m.timestamp || new Date().toISOString(),
+      m.escalated ? 1 : 0,
+      JSON.stringify(m.escalationTriggers || []),
+      m.readyToForward ? 1 : 0
+    );
+  });
+}
+
+export function getLeads(): LeadRecord[] {
+  const db = getDb();
+  const rows = db
+    .prepare("SELECT * FROM leads ORDER BY datetime(updated_at) DESC")
+    .all();
+  return rows.map((r) => rowToLead(r, getMessagesForLead(db, String(r.id))));
+}
+
+export function getLeadById(id: string): LeadRecord | null {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM leads WHERE id = ?").get(id);
+  if (!row) return null;
+  return rowToLead(row, getMessagesForLead(db, id));
+}
+
+export function mergeIntake(existing: IntakeData, incoming?: IntakeData): IntakeData {
+  if (!incoming) return existing;
+  const merged: IntakeData = { ...existing };
+  (Object.keys(incoming) as (keyof IntakeData)[]).forEach((key) => {
+    const val = incoming[key];
+    if (
+      val &&
+      typeof val === "string" &&
+      val.trim().length > 0 &&
+      val.trim().toLowerCase() !== "empty"
+    ) {
+      merged[key] = val.trim();
+    }
+  });
+  return merged;
+}
+
+export function upsertLeadSession(params: {
+  sessionId: string;
+  intake: IntakeData;
+  priority: PriorityLevel;
+  escalated: boolean;
+  escalationReasons: string[];
+  messages: ChatMessage[];
+  forwarded?: boolean;
+  consultationClicked?: boolean;
+}): LeadRecord {
+  const db = getDb();
+  const existingRow = db
+    .prepare("SELECT * FROM leads WHERE session_id = ?")
+    .get(params.sessionId);
+  const now = new Date().toISOString();
+
+  if (existingRow) {
+    const current = rowToLead(
+      existingRow,
+      getMessagesForLead(db, String(existingRow.id))
+    );
+    const priorityRank: Record<PriorityLevel, number> = {
+      HIGH: 3,
+      MEDIUM: 2,
+      LOW: 1,
+    };
+    const nextPriority =
+      priorityRank[params.priority] >= priorityRank[current.priority]
+        ? params.priority
+        : current.priority;
+
+    const mergedReasons = Array.from(
+      new Set([...current.escalationReasons, ...params.escalationReasons])
+    );
+    const mergedIntake = mergeIntake(current.intake, params.intake);
+    const nextForwarded = current.forwarded || Boolean(params.forwarded);
+    const nextForwardedAt =
+      !current.forwarded && params.forwarded ? now : current.forwardedAt || null;
+    const nextClicked =
+      current.consultationClicked || Boolean(params.consultationClicked);
+
+    db.prepare(`
+      UPDATE leads SET
+        updated_at = ?,
+        forwarded_at = ?,
+        forwarded = ?,
+        consultation_clicked = ?,
+        priority = ?,
+        escalated = ?,
+        escalation_reasons = ?,
+        client_name = ?,
+        email = ?,
+        phone = ?,
+        business_name = ?,
+        opposing_party = ?,
+        state = ?,
+        matter_type = ?,
+        summary = ?,
+        urgency = ?,
+        representation_needed = ?,
+        existing_attorney = ?,
+        business_or_personal = ?,
+        desired_outcome = ?,
+        preferred_contact_method = ?,
+        preferred_consultation_time = ?
+      WHERE id = ?
+    `).run(
+      now,
+      nextForwardedAt,
+      nextForwarded ? 1 : 0,
+      nextClicked ? 1 : 0,
+      nextPriority,
+      current.escalated || params.escalated ? 1 : 0,
+      JSON.stringify(mergedReasons),
+      mergedIntake.clientName || null,
+      mergedIntake.email || null,
+      mergedIntake.phone || null,
+      mergedIntake.businessName || null,
+      mergedIntake.opposingParty || null,
+      mergedIntake.state || null,
+      mergedIntake.matterType || null,
+      mergedIntake.summary || null,
+      mergedIntake.urgency || null,
+      mergedIntake.representationNeeded || null,
+      mergedIntake.existingAttorney || null,
+      mergedIntake.businessOrPersonal || null,
+      mergedIntake.desiredOutcome || null,
+      mergedIntake.preferredContactMethod || null,
+      mergedIntake.preferredConsultationTime || null,
+      current.id
+    );
+
+    if (params.messages.length > 0) {
+      replaceMessagesForLead(db, current.id, params.messages);
+    }
+
+    return getLeadById(current.id)!;
+  }
+
+  const newId = `lead_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const i = params.intake;
+
+  db.prepare(`
+    INSERT INTO leads (
+      id, session_id, created_at, updated_at, forwarded_at, forwarded,
+      consultation_clicked, status, priority, escalated, escalation_reasons,
+      client_name, email, phone, business_name, opposing_party, state, matter_type, summary,
+      urgency, representation_needed, existing_attorney, business_or_personal,
+      desired_outcome, preferred_contact_method, preferred_consultation_time,
+      notes, is_sample
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    newId,
+    params.sessionId,
+    now,
+    now,
+    params.forwarded ? now : null,
+    params.forwarded ? 1 : 0,
+    params.consultationClicked ? 1 : 0,
+    "New",
+    params.priority,
+    params.escalated ? 1 : 0,
+    JSON.stringify(params.escalationReasons || []),
+    i.clientName || null,
+    i.email || null,
+    i.phone || null,
+    i.businessName || null,
+    i.opposingParty || null,
+    i.state || null,
+    i.matterType || null,
+    i.summary || null,
+    i.urgency || null,
+    i.representationNeeded || null,
+    i.existingAttorney || null,
+    i.businessOrPersonal || null,
+    i.desiredOutcome || null,
+    i.preferredContactMethod || null,
+    i.preferredConsultationTime || null,
+    null,
+    0
+  );
+
+  if (params.messages.length > 0) {
+    replaceMessagesForLead(db, newId, params.messages);
+  }
+
+  return getLeadById(newId)!;
+}
+
+export function updateLeadById(
+  id: string,
+  patch: {
+    status?: LeadStatus;
+    priority?: PriorityLevel;
+    notes?: string;
+    forwarded?: boolean;
+    consultationClicked?: boolean;
+    intake?: Partial<IntakeData>;
+  }
+): LeadRecord | null {
+  const db = getDb();
+  const current = getLeadById(id);
+  if (!current) return null;
+
+  const now = new Date().toISOString();
+  const nextIntake = patch.intake
+    ? mergeIntake(current.intake, patch.intake)
+    : current.intake;
+  const nextForwarded =
+    patch.forwarded !== undefined ? patch.forwarded : current.forwarded;
+  const nextForwardedAt =
+    !current.forwarded && patch.forwarded ? now : current.forwardedAt || null;
+  const nextClicked =
+    patch.consultationClicked !== undefined
+      ? patch.consultationClicked
+      : current.consultationClicked;
+
+  db.prepare(`
+    UPDATE leads SET
+      updated_at = ?,
+      status = ?,
+      priority = ?,
+      notes = ?,
+      forwarded = ?,
+      forwarded_at = ?,
+      consultation_clicked = ?,
+      client_name = ?,
+      email = ?,
+      phone = ?,
+      business_name = ?,
+      opposing_party = ?,
+      state = ?,
+      matter_type = ?,
+      summary = ?,
+      urgency = ?,
+      preferred_contact_method = ?,
+      preferred_consultation_time = ?
+    WHERE id = ?
+  `).run(
+    now,
+    patch.status ?? current.status,
+    patch.priority ?? current.priority,
+    patch.notes !== undefined ? patch.notes : current.notes || null,
+    nextForwarded ? 1 : 0,
+    nextForwardedAt,
+    nextClicked ? 1 : 0,
+    nextIntake.clientName || null,
+    nextIntake.email || null,
+    nextIntake.phone || null,
+    nextIntake.businessName || null,
+    nextIntake.opposingParty || null,
+    nextIntake.state || null,
+    nextIntake.matterType || null,
+    nextIntake.summary || null,
+    nextIntake.urgency || null,
+    nextIntake.preferredContactMethod || null,
+    nextIntake.preferredConsultationTime || null,
+    id
+  );
+
+  return getLeadById(id);
+}
+
+export function deleteLeadById(id: string): boolean {
+  const db = getDb();
+  const res = db.prepare("DELETE FROM leads WHERE id = ?").run(id);
+  return res.changes > 0;
+}
+
+export function getSettings(): FirmSettings {
+  const db = getDb();
+  const defaults: FirmSettings = {
+    firmName: "Egosa Legal PLLC",
+    domain: process.env.domain || "egosalegal.com",
+    bookingUrl:
+      process.env.NEXT_PUBLIC_BOOKING_URL ||
+      "https://calendly.com/egosa-legal/consultation",
+    firmEmail: "contact@egosalegal.com",
+    billingEmail: "billing@egosalegal.com",
+    location: "San Antonio, Texas (Consultations by Appointment)",
+    officeHours: "By Appointment • Monday – Friday",
+  };
+
+  const rows = db.prepare("SELECT key, value FROM settings").all();
+  if (rows.length === 0) {
+    const insert = db.prepare(
+      "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)"
+    );
+    (Object.keys(defaults) as (keyof FirmSettings)[]).forEach((k) => {
+      insert.run(k, defaults[k]);
+    });
+    return defaults;
+  }
+
+  const stored: Partial<FirmSettings> = {};
+  for (const r of rows) {
+    const k = String(r.key) as keyof FirmSettings;
+    stored[k] = String(r.value);
+  }
+  return { ...defaults, ...stored };
+}
+
+export function updateSettings(patch: Partial<FirmSettings>): FirmSettings {
+  const db = getDb();
+  const current = getSettings();
+  const next = { ...current, ...patch };
+  const upsert = db.prepare(
+    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)"
+  );
+  (Object.keys(next) as (keyof FirmSettings)[]).forEach((k) => {
+    if (next[k] !== undefined) {
+      upsert.run(k, String(next[k]));
+    }
+  });
+  return next;
+}
+
+export function getDatabaseMetadata() {
+  const db = getDb();
+  const leadCount = Number(
+    db.prepare("SELECT COUNT(*) as c FROM leads").get()?.c || 0
+  );
+  const messageCount = Number(
+    db.prepare("SELECT COUNT(*) as c FROM messages").get()?.c || 0
+  );
+  const sizeBytes = fs.existsSync(DB_PATH) ? fs.statSync(DB_PATH).size : 0;
+  return {
+    engine: "SQLite (node:sqlite • WAL Mode)",
+    file: "data/egosa_legal.db",
+    leadCount,
+    messageCount,
+    sizeBytes,
+  };
+}
+
+export function exportSqliteSnapshot(): Buffer {
+  const db = getDb();
+  const backupPath = path.join(DATA_DIR, `egosa_backup_${Date.now()}.sqlite`);
+  const escaped = backupPath.replace(/'/g, "''");
+  db.exec(`VACUUM INTO '${escaped}';`);
+  const buffer = fs.readFileSync(backupPath);
+  fs.unlinkSync(backupPath);
+  return buffer;
+}
