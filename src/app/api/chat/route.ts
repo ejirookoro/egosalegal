@@ -103,7 +103,6 @@ export async function POST(req: NextRequest) {
 
     const payload: ChatApiResponse = {
       reply: aiResult.reply,
-      provider: aiResult.provider,
       mode: aiResult.mode,
       piiRedacted: anyPiiRedacted,
       escalated: aiResult.escalated,

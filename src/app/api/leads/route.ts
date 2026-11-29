@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { analyzeEscalationAndPriority, inferMatterCategory } from "@/lib/escalation";
 import {
   exportDatabaseBackup,
-  getDatabaseMetadata,
   getLeads,
   upsertLeadSession,
 } from "@/lib/lead-store";
@@ -16,7 +15,7 @@ export async function GET(req: NextRequest) {
 
   const format = req.nextUrl.searchParams.get("format");
 
-  if (format === "sqlite") {
+  if (format === "backup" || format === "sqlite") {
     const backup = await exportDatabaseBackup();
     return new NextResponse(new Uint8Array(backup.buffer), {
       status: 200,
@@ -27,10 +26,7 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const [leads, database] = await Promise.all([
-    getLeads(),
-    getDatabaseMetadata(),
-  ]);
+  const leads = await getLeads();
 
   const stats = {
     total: leads.length,
@@ -42,7 +38,7 @@ export async function GET(req: NextRequest) {
     ).length,
   };
 
-  return NextResponse.json({ leads, stats, database });
+  return NextResponse.json({ leads, stats });
 }
 
 export async function POST(req: NextRequest) {

@@ -281,6 +281,13 @@ export const FIRM_INFO = {
       answer:
         "Disputes involving business partners can involve contract, fiduciary duty, and corporate governance issues, and the appropriate steps depend on the governing documents and facts involved. Because these situations carry significant legal consequences, we recommend scheduling a priority consultation with an attorney at Egosa Legal PLLC.",
     },
+    {
+      category: "Pricing & Self-Serve Documents",
+      question: "Do you offer flat-fee pricing or self-serve legal document creation?",
+      keywords: ["price", "pricing", "cost", "flat fee", "self-serve", "document creation"],
+      answer:
+        "Yes. Egosa Legal PLLC publishes a transparent flat-fee and monthly Outside General Counsel schedule at egosalegal.com/pricing, and offers an instant Self-Serve Texas Legal Document Studio at egosalegal.com/documents ($49–$299) with optional Attorney Review and a 100% 14-day credit if you upgrade to full firm representation.",
+    },
   ],
 };
 

@@ -1,39 +1,23 @@
-# Vercel + Turso + Hostinger DNS Setup Guide (`egosalegal.com`)
+# Deployment & Multi-Role Environment Guide (`egosalegal.com`)
 
-Your repository (`https://github.com/ejirookoro/egosalegal`) is pre-wired for **Vercel + Turso Cloud SQLite** (`TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`)—including automatic table creation (`leads`, `messages`, `appointments`, `settings`) on first request.
+## 1. Environment Variables on Vercel
 
----
+Configure the following encrypted variables in **Vercel → Project Settings → Environment Variables**:
 
-## Step 1: Import Project on Vercel (1 Minute)
-1. Go to **https://vercel.com/new** and sign in with GitHub.
-2. Import **`ejirookoro/egosalegal`**.
-3. Expand **Environment Variables** and paste the keys from your local `.env`:
-   - `domain` = `egosalegal.com`
-   - `ADMIN_PASSCODE` = *(your private `/admin` passcode)*
-   - `GROQ_API_KEY` = *(your free Groq GPT-OSS 120B key)*
-   - `GROQ_MODEL` = `openai/gpt-oss-120b`
-   - *(Optional)* `GEMINI_API_KEY`, `INTAKE_WEBHOOK_URL`
-4. Click **Deploy** (your initial deploy succeeds immediately, even before Step 2!).
+- `domain` = `egosalegal.com`
+- **Role-Based Portal Credentials** *(never exposed publicly; additional accounts can also be created inside `/global-admin`)*:
+  - `ATTORNEY_PORTAL_EMAIL` / `ATTORNEY_PORTAL_PASSWORD` → Signs into `/admin` (Attorney CRM & Calendar)
+  - `FIRM_ADMIN_EMAIL` / `FIRM_ADMIN_PASSWORD` → Signs into `/admin` (Firm Operations & Billing)
+  - `GLOBAL_ADMIN_EMAIL` / `GLOBAL_ADMIN_PASSWORD` → Signs into `/global-admin` (Model Tier Slots, User Role Management & Backups)
+- `JWT_SECRET` = *(64-char cryptographic secret signing HTTP-only session cookies and document download tokens)*
+- `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` = *(Persistent cloud database)*
+- `GROQ_API_KEY` / `GROQ_MODEL` and `GEMINI_API_KEY` / `GEMINI_MODEL`
+- **Complexity-Tiered Legal Document Model Slots** *(also configurable live inside `/global-admin`)*:
+  - `DOCGEN_MODEL_TIER_1` = `openai/gpt-oss-20b`
+  - `DOCGEN_MODEL_TIER_2` = `gemini-3.8-flash`
+  - `DOCGEN_MODEL_TIER_3` = `gemini-3.1-pro-preview`
+  - *(Optional)* `DOCGEN_CUSTOM_API_URL` & `DOCGEN_CUSTOM_API_KEY`
 
----
+## 2. Custom Domain & Hostinger Email Preservation
 
-## Step 2: Attach Free Persistent **Turso SQLite** Inside Vercel (1 Click, \$0)
-You don't even have to copy-paste database tokens manually—Vercel has a native Turso integration:
-1. Open your newly deployed project in the **Vercel Dashboard** → click the **Storage** tab → **Connect Store / Browse Marketplace** → select **Turso**.
-2. Choose the **Free (\$0/mo)** plan, name your database `egosa-legal`, and connect it to your `egosalegal` project.
-3. Vercel **automatically injects `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`** into your project!
-4. Go to **Deployments** → click **Redeploy** on the latest build so the live functions pick up the new Turso database variables.
-
-*(To also connect your local dev machine to the same cloud database later, you can optionally paste `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` into your local `.env`, or leave them blank locally to keep using `data/egosa_legal.db`.)*
-
----
-
-## Step 3: Point `egosalegal.com` from **Hostinger** to **Vercel** (Keeps Email Working!)
-1. In your Vercel project → **Settings → Domains** → add **`egosalegal.com`** and **`www.egosalegal.com`**.
-2. Log into **Hostinger hPanel → Domains → `egosalegal.com` → DNS / Nameservers → DNS Records**:
-   - **IMPORTANT:** Keep all existing **`MX`** and **`TXT`** (`v=spf1...`, DKIM) records untouched so `contact@egosalegal.com` and `billing@egosalegal.com` keep working without interruption!
-   - Edit/add the **`A`** record for `@`:
-     - **Type:** `A` | **Name:** `@` | **Points to:** `76.76.21.21` (or the exact IP Vercel displays)
-   - Edit/add the **`CNAME`** record for `www`:
-     - **Type:** `CNAME` | **Name:** `www` | **Points to:** `cname.vercel-dns.com` (or the exact CNAME Vercel displays)
-3. Within 5–15 minutes, Vercel automatically provisions your free HTTPS SSL certificate for `https://egosalegal.com`.
+Keep all existing `MX`, `SPF`, and `DKIM` records untouched in Hostinger DNS while pointing `@` (`A` → `76.76.21.21`) and `www` (`CNAME` → `cname.vercel-dns.com`) to Vercel.

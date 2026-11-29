@@ -10,11 +10,16 @@ import {
   CheckCircle2,
   Clock,
   Copy,
-  Database,
+  Download,
+  Eye,
+  EyeOff,
+  FileText,
   Lock,
   LogOut,
+  Mail,
   MessageSquare,
   Plus,
+  Printer,
   RefreshCw,
   Scale,
   Search,
@@ -28,6 +33,8 @@ import {
 import {
   AppointmentRecord,
   AppointmentStatus,
+  DocumentOrderRecord,
+  DocumentOrderStatus,
   FirmSettings,
   LeadRecord,
   LeadStatus,
@@ -56,13 +63,22 @@ export default function AdminDashboardPage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
   const [authorized, setAuthorized] = useState(false);
-  const [passcodeInput, setPasscodeInput] = useState("");
+  const [userRole, setUserRole] = useState<string | null>(null);
+  const [displayName, setDisplayName] = useState<string>("");
+
+  const [emailInput, setEmailInput] = useState("");
+  const [passwordInput, setPasswordInput] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState("");
 
-  const [activeTab, setActiveTab] = useState<"leads" | "calendar">("leads");
+  const [activeTab, setActiveTab] = useState<"leads" | "calendar" | "documents">(
+    "leads"
+  );
 
   const [leads, setLeads] = useState<LeadRecord[]>([]);
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
+  const [docOrders, setDocOrders] = useState<DocumentOrderRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [priorityFilter, setPriorityFilter] = useState<"ALL" | PriorityLevel>("ALL");
@@ -72,7 +88,6 @@ export default function AdminDashboardPage() {
   const [notesDraft, setNotesDraft] = useState("");
   const [savingNotes, setSavingNotes] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [embedCopied, setEmbedCopied] = useState(false);
 
   const [showNewLeadModal, setShowNewLeadModal] = useState(false);
   const [newLeadForm, setNewLeadForm] = useState({
@@ -104,34 +119,17 @@ export default function AdminDashboardPage() {
     slotDurationMin: "30",
     blockedDates: "",
   });
-  const [aiInfo, setAiInfo] = useState<{ active: string; mode: string; model: string }>({
-    active: "Loading...",
-    mode: "builtin",
-    model: "",
-  });
-  const [dbMeta, setDbMeta] = useState<{
-    engine: string;
-    file: string;
-    leadCount: number;
-    messageCount: number;
-    appointmentCount?: number;
-  }>({
-    engine: "SQLite (WAL)",
-    file: "data/egosa_legal.db",
-    leadCount: 0,
-    messageCount: 0,
-    appointmentCount: 0,
-  });
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSaved, setSettingsSaved] = useState(false);
 
   const fetchDashboardData = async () => {
     setLoading(true);
     try {
-      const [leadsRes, apptsRes, settingsRes] = await Promise.all([
+      const [leadsRes, apptsRes, settingsRes, docsRes] = await Promise.all([
         fetch("/api/leads"),
         fetch("/api/appointments?all=1"),
         fetch("/api/settings"),
+        fetch("/api/documents"),
       ]);
       if (leadsRes.status === 401) {
         setAuthorized(false);
@@ -140,6 +138,7 @@ export default function AdminDashboardPage() {
       const leadsData = await leadsRes.json();
       const apptsData = await apptsRes.json();
       const settingsData = await settingsRes.json();
+      const docsData = docsRes.ok ? await docsRes.json() : { orders: [] };
 
       if (Array.isArray(leadsData.leads)) {
         setLeads(leadsData.leads);
@@ -151,9 +150,12 @@ export default function AdminDashboardPage() {
       if (Array.isArray(apptsData.appointments)) {
         setAppointments(apptsData.appointments);
       }
-      if (leadsData.database) setDbMeta(leadsData.database);
-      if (settingsData.settings) setSettings(settingsData.settings);
-      if (settingsData.aiProvider) setAiInfo(settingsData.aiProvider);
+      if (Array.isArray(docsData.orders)) {
+        setDocOrders(docsData.orders);
+      }
+      if (settingsData.settings) {
+        setSettings((prev) => ({ ...prev, ...settingsData.settings }));
+      }
     } finally {
       setLoading(false);
     }
@@ -165,6 +167,8 @@ export default function AdminDashboardPage() {
       .then((d) => {
         setAuthRequired(Boolean(d.authRequired));
         setAuthorized(Boolean(d.authorized));
+        setUserRole(d.role || null);
+        setDisplayName(d.displayName || "");
         setAuthChecked(true);
         if (d.authorized) {
           void fetchDashboardData();
@@ -182,17 +186,35 @@ export default function AdminDashboardPage() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError("");
-    const res = await fetch("/api/admin/auth", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ passcode: passcodeInput }),
-    });
-    if (res.ok) {
-      setAuthorized(true);
-      setPasscodeInput("");
-      void fetchDashboardData();
-    } else {
-      setAuthError("Invalid passcode. Check ADMIN_PASSCODE in .env.");
+    setSigningIn(true);
+    try {
+      const res = await fetch("/api/admin/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: emailInput.trim(),
+          password: passwordInput,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        if (data?.role === "client") {
+          window.location.href = "/client";
+          return;
+        }
+        setAuthorized(Boolean(data?.authorized));
+        setUserRole(data?.role || null);
+        setDisplayName(data?.displayName || "");
+        setEmailInput("");
+        setPasswordInput("");
+        void fetchDashboardData();
+      } else {
+        setAuthError(data?.error || "Invalid email address or password.");
+      }
+    } catch {
+      setAuthError("Unable to reach sign-in service. Please try again.");
+    } finally {
+      setSigningIn(false);
     }
   };
 
@@ -281,6 +303,25 @@ export default function AdminDashboardPage() {
     const res = await fetch(`/api/appointments/${id}`, { method: "DELETE" });
     if (res.ok) {
       setAppointments((prev) => prev.filter((a) => a.id !== id));
+    }
+  };
+
+  const handleUpdateOrderStatus = async (
+    id: string,
+    status: DocumentOrderStatus
+  ) => {
+    const res = await fetch(`/api/documents/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    if (res.ok) {
+      const { order } = await res.json();
+      setDocOrders((prev) =>
+        prev.map((o) =>
+          o.id === id ? { ...order, accessToken: o.accessToken } : o
+        )
+      );
     }
   };
 
@@ -391,43 +432,93 @@ export default function AdminDashboardPage() {
   if (authChecked && !authorized) {
     return (
       <div className="min-h-screen bg-[#080E1A] text-white flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-2xl bg-white/5 border border-white/15 p-8 space-y-6">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-[#D4AF63] text-[#080E1A] flex items-center justify-center">
-              <Lock className="w-5 h-5" />
+        <div className="w-full max-w-md rounded-3xl bg-white/[0.06] backdrop-blur-xl border border-white/15 p-8 space-y-6 shadow-2xl">
+          <div className="flex items-center gap-3.5">
+            <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-[#D4AF63] to-[#B89043] text-[#080E1A] flex items-center justify-center shrink-0">
+              <Scale className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-lg font-bold">Attorney Intake &amp; Calendar Portal</h1>
-              <p className="text-xs text-slate-400">EGOSA Legal PLLC • Authorized Access</p>
+              <h1 className="text-lg font-bold tracking-tight">
+                Attorney Portal Sign-In
+              </h1>
+              <p className="text-xs text-slate-400">
+                EGOSA Legal PLLC • Authorized Counsel Access
+              </p>
             </div>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Admin Passcode
+                Authorized Email Address
               </label>
-              <input
-                type="password"
-                required
-                value={passcodeInput}
-                onChange={(e) => setPasscodeInput(e.target.value)}
-                placeholder="Enter ADMIN_PASSCODE"
-                className="w-full rounded-xl bg-[#0F1829] border border-white/15 px-4 py-3 text-sm text-white focus:border-[#D4AF63] focus:outline-none"
-              />
-              {authError && <p className="text-xs text-rose-400 mt-2">{authError}</p>}
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  placeholder="Enter authorized attorney email"
+                  className="w-full rounded-xl bg-[#0F1829] border border-white/15 pl-10 pr-4 py-3 text-sm text-white placeholder:text-slate-500 focus:border-[#D4AF63] focus:outline-none"
+                />
+              </div>
             </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Password
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                <input
+                  type={showPassword ? "text" : "password"}
+                  required
+                  autoComplete="current-password"
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder="Enter portal password"
+                  className="w-full rounded-xl bg-[#0F1829] border border-white/15 pl-10 pr-10 py-3 text-sm text-white placeholder:text-slate-500 focus:border-[#D4AF63] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((s) => !s)}
+                  className="absolute right-3 top-3 text-slate-400 hover:text-white cursor-pointer"
+                  aria-label="Toggle password visibility"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {authError && (
+              <p className="text-xs text-rose-300 bg-rose-500/15 border border-rose-400/30 rounded-xl px-3.5 py-2.5">
+                {authError}
+              </p>
+            )}
+
             <button
               type="submit"
-              className="w-full rounded-xl bg-gradient-to-r from-[#D4AF63] to-[#B89043] text-[#080E1A] font-bold py-3 text-xs uppercase tracking-wider cursor-pointer"
+              disabled={signingIn}
+              className="w-full rounded-xl bg-gradient-to-r from-[#D4AF63] to-[#B89043] hover:opacity-95 disabled:opacity-50 text-[#080E1A] font-bold py-3.5 text-xs uppercase tracking-wider transition cursor-pointer"
             >
-              Unlock Portal
+              {signingIn ? "Signing In..." : "Sign In to Attorney Portal"}
             </button>
           </form>
 
-          <Link href="/" className="block text-center text-xs text-slate-400 hover:text-white">
-            ← Return to Website
-          </Link>
+          <div className="flex items-center justify-between text-xs text-slate-400 pt-1">
+            <Link href="/portal" className="text-[#D4AF63] hover:underline">
+              Switch Role (Client / Firm Admin / Global Admin)
+            </Link>
+            <Link href="/" className="hover:text-white transition">
+              ← Website
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -437,11 +528,13 @@ export default function AdminDashboardPage() {
     (a) => a.status === "Confirmed"
   ).length;
 
+  const totalDocRevenue = docOrders.reduce((sum, o) => sum + o.totalPrice, 0);
+
   const stats = {
     total: leads.length,
     escalated: leads.filter((l) => l.escalated).length,
-    high: leads.filter((l) => l.priority === "HIGH").length,
     appointments: activeAppointmentsCount,
+    docOrders: docOrders.length,
   };
 
   const selectedDaysSet = new Set(
@@ -470,12 +563,21 @@ export default function AdminDashboardPage() {
                 <Scale className="w-5 h-5" />
               </div>
               <div>
-                <h1 className="text-base font-bold leading-none">
-                  Egosa Legal PLLC • Attorney CRM &amp; Consultation Calendar
-                </h1>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-base font-bold leading-none">
+                    Egosa Legal PLLC •{" "}
+                    {userRole === "admin"
+                      ? "Firm Operations & Billing Portal"
+                      : "Attorney Practice & Intake Portal"}
+                  </h1>
+                  {displayName && (
+                    <span className="rounded-full bg-[#D4AF63]/20 border border-[#D4AF63]/40 text-[#D4AF63] text-[10px] font-bold uppercase px-2.5 py-0.5">
+                      {displayName}
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs text-slate-400 mt-1">
-                  AI: <span className="text-[#D4AF63]">{aiInfo.active}</span> • DB:{" "}
-                  <span className="text-emerald-400">{dbMeta.engine}</span>
+                  San Antonio, Texas • Client Intake, Document Orders &amp; Consultation Calendar
                 </p>
               </div>
             </div>
@@ -493,7 +595,7 @@ export default function AdminDashboardPage() {
                 }`}
               >
                 <Users className="w-3.5 h-3.5" />
-                Leads ({leads.length})
+                Inquiries ({leads.length})
               </button>
               <button
                 onClick={() => setActiveTab("calendar")}
@@ -505,6 +607,17 @@ export default function AdminDashboardPage() {
               >
                 <Calendar className="w-3.5 h-3.5" />
                 Calendar ({activeAppointmentsCount})
+              </button>
+              <button
+                onClick={() => setActiveTab("documents")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  activeTab === "documents"
+                    ? "bg-[#D4AF63] text-[#080E1A]"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Doc Orders ({docOrders.length})
               </button>
             </div>
 
@@ -520,16 +633,16 @@ export default function AdminDashboardPage() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-semibold px-3 py-2 transition cursor-pointer"
             >
               <Settings className="w-4 h-4 text-[#D4AF63]" />
-              Availability &amp; Embed
+              Office Settings
             </button>
-            <a
-              href="/api/leads?format=sqlite"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-emerald-300 text-xs font-semibold px-3 py-2 transition"
-              title="Download SQLite snapshot including leads, messages, and appointments"
-            >
-              <Database className="w-4 h-4" />
-              .sqlite
-            </a>
+            {userRole === "global_admin" && (
+              <Link
+                href="/global-admin"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#D4AF63]/20 hover:bg-[#D4AF63]/30 border border-[#D4AF63]/40 text-[#D4AF63] text-xs font-bold px-3 py-2 transition"
+              >
+                Global Admin ↗
+              </Link>
+            )}
             <button
               onClick={() => void fetchDashboardData()}
               className="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-slate-300 transition cursor-pointer"
@@ -541,7 +654,7 @@ export default function AdminDashboardPage() {
               <button
                 onClick={handleLogout}
                 className="p-2 rounded-xl bg-white/10 hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 transition cursor-pointer"
-                title="Lock portal"
+                title="Sign out of portal"
               >
                 <LogOut className="w-4 h-4" />
               </button>
@@ -551,19 +664,19 @@ export default function AdminDashboardPage() {
       </header>
 
       <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 flex-1">
-        {/* Built-in Calendar Availability + Embed Settings Panel */}
-        {(showSettings || activeTab === "calendar") && showSettings && (
+        {/* Office Availability, Video Consultation & Document Generation Settings */}
+        {showSettings && (
           <div className="rounded-2xl bg-white border border-stone-200 p-6 shadow-2xs space-y-5">
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                Built-In Calendar Availability &amp; Website Embed Settings
+                Office Consultation Hours &amp; Video Conference Room
               </h2>
               <p className="text-xs text-slate-500">
-                Control which days, hours, and appointment lengths clients can book on your built-in SQLite calendar.
+                Control which days, hours, and appointment lengths clients can reserve on your firm consultation calendar.
               </p>
             </div>
 
-            <form onSubmit={handleSaveSettings} className="space-y-4">
+            <form onSubmit={handleSaveSettings} className="space-y-5">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-2">
                   Available Consultation Days
@@ -647,7 +760,7 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-stone-100">
+              <div className="pt-3 border-t border-stone-100">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                   <label className="block text-xs font-semibold text-slate-700">
                     Google Meet or Whereby Consultation Room URL (Only contact@egosalegal.com is ever shown publicly)
@@ -684,45 +797,13 @@ export default function AdminDashboardPage() {
                 />
               </div>
 
-              <div className="rounded-xl bg-[#080E1A] text-slate-200 p-4 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#D4AF63] uppercase tracking-wider">
-                    External Site Embed Snippet (Optional)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const origin =
-                        typeof window !== "undefined"
-                          ? window.location.origin
-                          : "https://egosalegal.com";
-                      navigator.clipboard.writeText(
-                        `<script src="${origin}/widget.js" data-start-minimized="true" defer></script>`
-                      );
-                      setEmbedCopied(true);
-                      setTimeout(() => setEmbedCopied(false), 2000);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold px-2.5 py-1 text-white cursor-pointer"
-                  >
-                    {embedCopied ? "Copied!" : "Copy Tag"}
-                  </button>
-                </div>
-                <pre className="text-xs font-mono overflow-x-auto text-emerald-300">
-                  {`<script src="${
-                    typeof window !== "undefined"
-                      ? window.location.origin
-                      : "https://egosalegal.com"
-                  }/widget.js" data-start-minimized="true" defer></script>`}
-                </pre>
-              </div>
-
               <div className="flex justify-end">
                 <button
                   type="submit"
                   disabled={savingSettings}
                   className="rounded-xl bg-[#080E1A] hover:bg-slate-800 text-white text-xs font-semibold px-5 py-2.5 transition cursor-pointer"
                 >
-                  {settingsSaved ? "Saved Availability!" : "Save Calendar Settings"}
+                  {settingsSaved ? "Settings Saved!" : "Save Office Settings"}
                 </button>
               </div>
             </form>
@@ -731,8 +812,13 @@ export default function AdminDashboardPage() {
 
         {/* KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="rounded-2xl bg-white border border-stone-200 p-4">
-            <p className="text-xs font-medium text-slate-500">Total Leads in SQLite</p>
+          <div
+            onClick={() => setActiveTab("leads")}
+            className="rounded-2xl bg-white border border-stone-200 p-4 cursor-pointer hover:border-slate-400 transition"
+          >
+            <p className="text-xs font-medium text-slate-500">
+              Total Client Inquiries
+            </p>
             <p className="text-2xl font-bold text-slate-900 mt-1">{stats.total}</p>
           </div>
           <div className="rounded-2xl bg-white border border-rose-200 p-4">
@@ -740,11 +826,9 @@ export default function AdminDashboardPage() {
               <AlertTriangle className="w-3.5 h-3.5" />
               Escalated Urgent Matters
             </p>
-            <p className="text-2xl font-bold text-rose-700 mt-1">{stats.escalated}</p>
-          </div>
-          <div className="rounded-2xl bg-white border border-amber-200 p-4">
-            <p className="text-xs font-medium text-amber-700">High Priority Leads</p>
-            <p className="text-2xl font-bold text-slate-900 mt-1">{stats.high}</p>
+            <p className="text-2xl font-bold text-rose-700 mt-1">
+              {stats.escalated}
+            </p>
           </div>
           <div
             onClick={() => setActiveTab("calendar")}
@@ -758,10 +842,134 @@ export default function AdminDashboardPage() {
               {stats.appointments}
             </p>
           </div>
+          <div
+            onClick={() => setActiveTab("documents")}
+            className="rounded-2xl bg-white border border-amber-200 p-4 cursor-pointer hover:border-[#C29B53] transition"
+          >
+            <p className="text-xs font-semibold text-[#9A7632] flex items-center gap-1">
+              <FileText className="w-3.5 h-3.5" />
+              Self-Serve Doc Orders
+            </p>
+            <p className="text-2xl font-bold text-slate-900 mt-1">
+              {stats.docOrders}{" "}
+              <span className="text-xs font-semibold text-emerald-700">
+                (${totalDocRevenue.toLocaleString()})
+              </span>
+            </p>
+          </div>
         </div>
 
         {/* ============================================================
-            TAB 2: BUILT-IN CONSULTATION CALENDAR SCHEDULE
+            TAB 3: SELF-SERVE DOCUMENT ORDERS & AUTOMATED BILLING
+           ============================================================ */}
+        {activeTab === "documents" && (
+          <div className="rounded-2xl bg-white border border-stone-200 p-6 space-y-5 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-100 pb-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Self-Serve Legal Document Orders &amp; Billing Ledger
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Review client-generated documents, attorney review requests, automated fee charges, and downloadable Word/PDF drafts.
+                </p>
+              </div>
+              <Link
+                href="/documents"
+                className="rounded-xl bg-[#080E1A] text-[#D4AF63] px-4 py-2 text-xs font-bold"
+              >
+                Open Public Studio ↗
+              </Link>
+            </div>
+
+            {docOrders.length === 0 ? (
+              <div className="py-12 text-center text-sm text-slate-500">
+                No self-serve documents ordered yet. Clients can generate tailored Texas legal documents anytime at{" "}
+                <Link href="/documents" className="text-[#9A7632] underline">
+                  /documents
+                </Link>
+                .
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {docOrders.map((ord) => {
+                  const tokenParam = ord.accessToken
+                    ? `&token=${encodeURIComponent(ord.accessToken)}`
+                    : "";
+                  return (
+                    <div
+                      key={ord.id}
+                      className="rounded-2xl border border-stone-200 bg-[#FAF8F5] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-lg bg-[#080E1A] text-[#D4AF63] text-xs font-bold px-3 py-1">
+                            ${ord.totalPrice.toFixed(2)} USD
+                          </span>
+                          <span className="text-xs font-semibold text-[#9A7632]">
+                            {ord.category}
+                          </span>
+                          <span className="text-xs text-slate-400">
+                            • {new Date(ord.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                        <p className="text-base font-bold text-slate-900">
+                          {ord.serviceName}
+                        </p>
+                        <p className="text-xs text-slate-600">
+                          Client: <strong>{ord.clientName}</strong> ({ord.clientEmail}
+                          {ord.clientPhone ? ` • ${ord.clientPhone}` : ""})
+                        </p>
+                        {ord.addOns.length > 0 && (
+                          <p className="text-xs font-semibold text-emerald-800">
+                            Add-Ons: {ord.addOns.join(", ")}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <select
+                          value={ord.status}
+                          onChange={(e) =>
+                            void handleUpdateOrderStatus(
+                              ord.id,
+                              e.target.value as DocumentOrderStatus
+                            )
+                          }
+                          className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800"
+                        >
+                          <option value="Generated">Status: Generated</option>
+                          <option value="Attorney Review Requested">
+                            Status: Attorney Review Requested
+                          </option>
+                          <option value="Completed">Status: Completed</option>
+                        </select>
+                        <a
+                          href={`/api/documents/${ord.id}/download?format=doc${tokenParam}`}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#080E1A] text-[#D4AF63] px-3 py-1.5 text-xs font-bold"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Word (.doc)
+                        </a>
+                        <a
+                          href={`/api/documents/${ord.id}/download?format=html${tokenParam}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-stone-300 text-slate-800 px-3 py-1.5 text-xs font-semibold"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          Print / PDF
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ============================================================
+            TAB 2: CONSULTATION CALENDAR SCHEDULE
            ============================================================ */}
         {activeTab === "calendar" && (
           <div className="rounded-2xl bg-white border border-stone-200 p-6 space-y-5 shadow-2xs">
@@ -907,7 +1115,7 @@ export default function AdminDashboardPage() {
         )}
 
         {/* ============================================================
-            TAB 1: LEADS & INTAKE MASTER-DETAIL CRM
+            TAB 1: CLIENT INQUIRIES & INTAKE CRM
            ============================================================ */}
         {activeTab === "leads" && (
           <>
@@ -971,7 +1179,7 @@ export default function AdminDashboardPage() {
               <div className="lg:col-span-5 space-y-2.5">
                 {filteredLeads.length === 0 ? (
                   <div className="rounded-2xl bg-white border border-stone-200 p-8 text-center text-sm text-slate-500">
-                    No leads match your current filter.
+                    No client inquiries match your current filter.
                   </div>
                 ) : (
                   filteredLeads.map((lead) => {
@@ -992,7 +1200,7 @@ export default function AdminDashboardPage() {
                               "Website Visitor (In Progress)"}
                             {lead.isSample && (
                               <span className="ml-2 text-[10px] font-medium text-slate-400 bg-stone-100 px-1.5 py-0.5 rounded">
-                                Demo
+                                Sample
                               </span>
                             )}
                           </div>
@@ -1098,7 +1306,7 @@ export default function AdminDashboardPage() {
                         <button
                           onClick={() => void handleDeleteLead(selectedLead.id)}
                           className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                          title="Delete lead"
+                          title="Delete inquiry"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -1230,7 +1438,7 @@ export default function AdminDashboardPage() {
                         </h3>
                         {selectedLead.messages.length === 0 ? (
                           <p className="text-xs text-slate-500 italic">
-                            Booked directly via built-in consultation calendar or manual entry.
+                            Submitted via consultation calendar, self-serve document order, or manual firm entry.
                           </p>
                         ) : (
                           <div className="max-h-72 overflow-y-auto space-y-2.5 rounded-xl bg-[#FAF8F5] border border-stone-200 p-4 chat-scroll">
@@ -1266,7 +1474,7 @@ export default function AdminDashboardPage() {
                   </div>
                 ) : (
                   <div className="rounded-2xl bg-white border border-stone-200 p-12 text-center text-sm text-slate-500">
-                    Select a lead on the left to inspect their intake summary and transcript.
+                    Select an inquiry on the left to inspect its intake summary and transcript.
                   </div>
                 )}
               </div>
@@ -1373,7 +1581,7 @@ export default function AdminDashboardPage() {
                   type="submit"
                   className="rounded-xl bg-[#080E1A] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
                 >
-                  Save to SQLite
+                  Save Client Inquiry
                 </button>
               </div>
             </form>

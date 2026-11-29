@@ -6,11 +6,15 @@ import {
   AppointmentRecord,
   AppointmentStatus,
   ChatMessage,
+  DocumentOrderRecord,
+  DocumentOrderStatus,
   FirmSettings,
   IntakeData,
   LeadRecord,
   LeadStatus,
+  PortalUserRecord,
   PriorityLevel,
+  UserRole,
 } from "./types";
 
 /**
@@ -115,6 +119,34 @@ const SCHEMA_STATEMENTS = [
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_appointment ON appointments(date_iso, start_time) WHERE status != 'Cancelled'`,
   `CREATE INDEX IF NOT EXISTS idx_appointments_date ON appointments(date_iso ASC, start_time ASC)`,
+  `CREATE TABLE IF NOT EXISTS document_orders (
+    id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    service_id TEXT NOT NULL,
+    service_name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    client_name TEXT NOT NULL,
+    client_email TEXT NOT NULL,
+    client_phone TEXT NOT NULL DEFAULT '',
+    add_ons TEXT NOT NULL DEFAULT '[]',
+    membership_plan TEXT NOT NULL DEFAULT 'none',
+    base_price REAL NOT NULL DEFAULT 0,
+    total_price REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'Generated',
+    inputs_json TEXT NOT NULL DEFAULT '{}',
+    document_title TEXT NOT NULL,
+    document_body TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_document_orders_created ON document_orders(created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS portal_users (
+    id TEXT PRIMARY KEY,
+    email TEXT UNIQUE NOT NULL,
+    full_name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'client',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_portal_users_email ON portal_users(email)`,
 ];
 
 async function createTursoAdapter(url: string, authToken?: string): Promise<AsyncDbAdapter> {
@@ -814,6 +846,10 @@ export async function getSettings(): Promise<FirmSettings> {
     dayEndHour: "17:00",
     slotDurationMin: "30",
     blockedDates: "",
+    docgenModelTier1: process.env.DOCGEN_MODEL_TIER_1 || "openai/gpt-oss-20b",
+    docgenModelTier2: process.env.DOCGEN_MODEL_TIER_2 || "gemini-3.8-flash",
+    docgenModelTier3: process.env.DOCGEN_MODEL_TIER_3 || "gemini-3.1-pro-preview",
+    docgenCustomApiUrl: process.env.DOCGEN_CUSTOM_API_URL || "",
   };
 
   const rows = await db.execute("SELECT key, value FROM settings");
@@ -821,7 +857,7 @@ export async function getSettings(): Promise<FirmSettings> {
     for (const k of Object.keys(defaults) as (keyof FirmSettings)[]) {
       await db.executeRun(
         "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
-        [k, defaults[k]]
+        [k, defaults[k] ?? ""]
       );
     }
     return defaults;
@@ -1194,7 +1230,7 @@ export async function exportDatabaseBackup(): Promise<{
     ...SCHEMA_STATEMENTS.map((s) => `${s};`),
   ];
 
-  for (const table of ["leads", "messages", "appointments", "settings"]) {
+  for (const table of ["leads", "messages", "appointments", "document_orders", "portal_users", "settings"]) {
     const rows = await db.execute(`SELECT * FROM ${table}`);
     for (const r of rows) {
       const cols = Object.keys(r);
@@ -1208,7 +1244,238 @@ export async function exportDatabaseBackup(): Promise<{
 
   return {
     buffer: Buffer.from(lines.join("\n"), "utf-8"),
-    filename: `egosa-legal-${dateTag}.sql`,
+    filename: `egosa-legal-records-${dateTag}.sql`,
     contentType: "application/sql; charset=utf-8",
+  };
+}
+
+function rowToDocumentOrder(row: Record<string, unknown>): DocumentOrderRecord {
+  let addOns: string[] = [];
+  let inputs: Record<string, string> = {};
+  try {
+    addOns = JSON.parse(String(row.add_ons || "[]"));
+  } catch {
+    addOns = [];
+  }
+  try {
+    inputs = JSON.parse(String(row.inputs_json || "{}"));
+  } catch {
+    inputs = {};
+  }
+
+  return {
+    id: String(row.id),
+    createdAt: String(row.created_at),
+    serviceId: String(row.service_id),
+    serviceName: String(row.service_name),
+    category: String(row.category),
+    clientName: String(row.client_name),
+    clientEmail: String(row.client_email),
+    clientPhone: String(row.client_phone || ""),
+    addOns,
+    membershipPlan:
+      (row.membership_plan as "none" | "monthly" | "annual") || "none",
+    basePrice: Number(row.base_price || 0),
+    totalPrice: Number(row.total_price || 0),
+    status: (row.status as DocumentOrderStatus) || "Generated",
+    inputs,
+    documentTitle: String(row.document_title),
+    documentBody: String(row.document_body),
+  };
+}
+
+export async function createDocumentOrder(params: {
+  serviceId: string;
+  serviceName: string;
+  category: string;
+  clientName: string;
+  clientEmail: string;
+  clientPhone?: string;
+  addOns: string[];
+  membershipPlan: "none" | "monthly" | "annual";
+  basePrice: number;
+  totalPrice: number;
+  status: DocumentOrderStatus;
+  inputs: Record<string, string>;
+  documentTitle: string;
+  documentBody: string;
+}): Promise<DocumentOrderRecord> {
+  const db = await getDb();
+  const id = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const now = new Date().toISOString();
+
+  await db.executeRun(
+    `INSERT INTO document_orders (
+      id, created_at, service_id, service_name, category,
+      client_name, client_email, client_phone, add_ons, membership_plan,
+      base_price, total_price, status, inputs_json, document_title, document_body
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      now,
+      params.serviceId,
+      params.serviceName,
+      params.category,
+      params.clientName.trim(),
+      params.clientEmail.trim(),
+      (params.clientPhone || "").trim(),
+      JSON.stringify(params.addOns || []),
+      params.membershipPlan || "none",
+      params.basePrice,
+      params.totalPrice,
+      params.status,
+      JSON.stringify(params.inputs || {}),
+      params.documentTitle,
+      params.documentBody,
+    ]
+  );
+
+  const saved = await getDocumentOrderById(id);
+  return saved!;
+}
+
+export async function getDocumentOrders(): Promise<DocumentOrderRecord[]> {
+  const db = await getDb();
+  const rows = await db.execute(
+    "SELECT * FROM document_orders ORDER BY datetime(created_at) DESC"
+  );
+  return rows.map(rowToDocumentOrder);
+}
+
+export async function getDocumentOrderById(
+  id: string
+): Promise<DocumentOrderRecord | null> {
+  const db = await getDb();
+  const rows = await db.execute("SELECT * FROM document_orders WHERE id = ?", [
+    id,
+  ]);
+  if (rows.length === 0) return null;
+  return rowToDocumentOrder(rows[0]);
+}
+
+export async function updateDocumentOrderStatus(
+  id: string,
+  status: DocumentOrderStatus
+): Promise<DocumentOrderRecord | null> {
+  const db = await getDb();
+  const res = await db.executeRun(
+    "UPDATE document_orders SET status = ? WHERE id = ?",
+    [status, id]
+  );
+  if (res.changes === 0) return null;
+  return getDocumentOrderById(id);
+}
+
+export async function deleteDocumentOrderById(id: string): Promise<boolean> {
+  const db = await getDb();
+  const res = await db.executeRun("DELETE FROM document_orders WHERE id = ?", [
+    id,
+  ]);
+  return res.changes > 0;
+}
+
+export async function getPortalUserByEmail(email: string): Promise<{
+  user: PortalUserRecord;
+  passwordHash: string;
+} | null> {
+  const db = await getDb();
+  const normalized = email.trim().toLowerCase();
+  const rows = await db.execute(
+    "SELECT * FROM portal_users WHERE LOWER(email) = ? LIMIT 1",
+    [normalized]
+  );
+  if (rows.length === 0) return null;
+  const r = rows[0];
+  return {
+    user: {
+      id: String(r.id),
+      email: String(r.email),
+      fullName: String(r.full_name),
+      role: (r.role as UserRole) || "client",
+      createdAt: String(r.created_at),
+    },
+    passwordHash: String(r.password_hash),
+  };
+}
+
+export async function upsertPortalUser(params: {
+  email: string;
+  fullName: string;
+  passwordHash: string;
+  role: UserRole;
+}): Promise<PortalUserRecord> {
+  const db = await getDb();
+  const normalized = params.email.trim().toLowerCase();
+  const existing = await getPortalUserByEmail(normalized);
+  const now = new Date().toISOString();
+
+  if (existing) {
+    await db.executeRun(
+      `UPDATE portal_users SET full_name = ?, password_hash = ?, role = ? WHERE id = ?`,
+      [params.fullName.trim(), params.passwordHash, params.role, existing.user.id]
+    );
+    return {
+      ...existing.user,
+      fullName: params.fullName.trim(),
+      role: params.role,
+    };
+  }
+
+  const id = `usr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  await db.executeRun(
+    `INSERT INTO portal_users (id, email, full_name, password_hash, role, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [id, normalized, params.fullName.trim(), params.passwordHash, params.role, now]
+  );
+
+  return {
+    id,
+    email: normalized,
+    fullName: params.fullName.trim(),
+    role: params.role,
+    createdAt: now,
+  };
+}
+
+export async function getAllPortalUsers(): Promise<PortalUserRecord[]> {
+  const db = await getDb();
+  const rows = await db.execute(
+    "SELECT id, email, full_name, role, created_at FROM portal_users ORDER BY datetime(created_at) DESC"
+  );
+  return rows.map((r) => ({
+    id: String(r.id),
+    email: String(r.email),
+    fullName: String(r.full_name),
+    role: (r.role as UserRole) || "client",
+    createdAt: String(r.created_at),
+  }));
+}
+
+export async function deletePortalUserById(id: string): Promise<boolean> {
+  const db = await getDb();
+  const res = await db.executeRun("DELETE FROM portal_users WHERE id = ?", [id]);
+  return res.changes > 0;
+}
+
+export async function getClientPortalRecords(clientEmail: string): Promise<{
+  orders: DocumentOrderRecord[];
+  appointments: AppointmentRecord[];
+}> {
+  const db = await getDb();
+  const normalized = clientEmail.trim().toLowerCase();
+  const [orderRows, apptRows] = await Promise.all([
+    db.execute(
+      "SELECT * FROM document_orders WHERE LOWER(client_email) = ? ORDER BY datetime(created_at) DESC",
+      [normalized]
+    ),
+    db.execute(
+      "SELECT * FROM appointments WHERE LOWER(email) = ? ORDER BY date_iso DESC, start_time DESC",
+      [normalized]
+    ),
+  ]);
+
+  return {
+    orders: orderRows.map(rowToDocumentOrder),
+    appointments: apptRows.map(rowToAppointment),
   };
 }

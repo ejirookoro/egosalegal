@@ -415,17 +415,17 @@ function runBuiltinEngine(
     };
   }
 
-  // Check Firm location / contact FAQ
-  if (/\b(where are you located|san antonio|contact email|billing|office hours|address)\b/i.test(lower)) {
+  // Check Firm location / contact / pricing FAQ
+  if (/\b(where are you located|san antonio|contact email|billing|office hours|address|pricing|how much|flat fee|self-serve|create a document)\b/i.test(lower)) {
     return {
       reply: [
         piiNotice,
-        "Egosa Legal PLLC's principal office is in San Antonio, Texas, and consultations are scheduled by appointment. You can coordinate a consultation right here in chat or reach our team at contact@egosalegal.com (and billing@egosalegal.com for billing inquiries).",
+        "Egosa Legal PLLC's principal office is in San Antonio, Texas, and consultations are scheduled by appointment. You can explore our transparent flat-fee & Outside General Counsel schedule at /pricing, generate instant Texas legal documents in our Self-Serve Document Studio at /documents ($49–$299 with 14-day upgrade credit), or reach our team at contact@egosalegal.com.",
         "How may I help with your legal question or consultation today?",
       ]
         .filter(Boolean)
         .join("\n\n"),
-      provider: "Built-in Egosa Education Engine",
+      provider: "Egosa Legal Assistant",
       mode: "education",
       escalated: esc.escalated,
       escalationReasons: esc.escalationReasons,

@@ -11,6 +11,21 @@ export type AppointmentStatus =
   | "Completed"
   | "Cancelled";
 
+export type DocumentOrderStatus =
+  | "Generated"
+  | "Attorney Review Requested"
+  | "Completed";
+
+export type UserRole = "client" | "attorney" | "admin" | "global_admin";
+
+export interface PortalUserRecord {
+  id: string;
+  email: string;
+  fullName: string;
+  role: UserRole;
+  createdAt: string;
+}
+
 export interface IntakeData {
   clientName?: string;
   email?: string;
@@ -77,25 +92,49 @@ export interface AppointmentRecord {
   createdAt: string;
 }
 
+export interface DocumentOrderRecord {
+  id: string;
+  createdAt: string;
+  serviceId: string;
+  serviceName: string;
+  category: string;
+  clientName: string;
+  clientEmail: string;
+  clientPhone: string;
+  addOns: string[];
+  membershipPlan: "none" | "monthly" | "annual";
+  basePrice: number;
+  totalPrice: number;
+  status: DocumentOrderStatus;
+  inputs: Record<string, string>;
+  documentTitle: string;
+  documentBody: string;
+  accessToken?: string;
+}
+
 export interface FirmSettings {
   firmName: string;
   domain: string;
   firmEmail: string;
   billingEmail: string;
-  videoMeetingUrl: string; // Reusable Google Meet or Whereby URL (auto-room fallback if blank)
+  videoMeetingUrl: string;
   location: string;
   officeHours: string;
   timezone: string;
-  availableDays: string; // comma-separated JS day numbers e.g. "1,2,3,4,5" (Mon-Fri)
-  dayStartHour: string; // "09:00"
-  dayEndHour: string; // "17:00"
-  slotDurationMin: string; // "30" | "45" | "60"
-  blockedDates: string; // comma-separated YYYY-MM-DD
+  availableDays: string;
+  dayStartHour: string;
+  dayEndHour: string;
+  slotDurationMin: string;
+  blockedDates: string;
+  // Server-side / Attorney-only model slot overrides (never returned to public visitors)
+  docgenModelTier1?: string;
+  docgenModelTier2?: string;
+  docgenModelTier3?: string;
+  docgenCustomApiUrl?: string;
 }
 
 export interface ChatApiResponse {
   reply: string;
-  provider: string;
   mode: "education" | "intake" | "escalation";
   piiRedacted?: boolean;
   escalated: boolean;
