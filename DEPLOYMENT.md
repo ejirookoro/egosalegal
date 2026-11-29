@@ -13,9 +13,9 @@ Configure the following encrypted variables in **Vercel → Project Settings →
 - `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` = *(Persistent cloud database)*
 - `GROQ_API_KEY` / `GROQ_MODEL` and `GEMINI_API_KEY` / `GEMINI_MODEL`
 - **Complexity-Tiered Legal Document Model Slots** *(also configurable live inside `/global-admin`)*:
-  - `DOCGEN_MODEL_TIER_1` = `deepseek/deepseek-v3.2`
-  - `DOCGEN_MODEL_TIER_2` = `z-ai/glm-5.3-flashx-legal`
-  - `DOCGEN_MODEL_TIER_3` = `deepseek/deepseek-v4-pro`
+  - `DOCGEN_MODEL_TIER_1` = `qwen/qwen3.8-flash`
+  - `DOCGEN_MODEL_TIER_2` = `deepseek/deepseek-v3.2`
+  - `DOCGEN_MODEL_TIER_3` = `z-ai/glm-5.3-flashx-legal`
   - *(Optional)* `DOCGEN_CUSTOM_API_URL` & `DOCGEN_CUSTOM_API_KEY`
 
 ## 2. Custom Domain & Hostinger Email Preservation

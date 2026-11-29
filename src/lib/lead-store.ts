@@ -833,9 +833,9 @@ export async function getSettings(): Promise<FirmSettings> {
     dayEndHour: "17:00",
     slotDurationMin: "30",
     blockedDates: "",
-    docgenModelTier1: process.env.DOCGEN_MODEL_TIER_1 || "deepseek/deepseek-v3.2",
-    docgenModelTier2: process.env.DOCGEN_MODEL_TIER_2 || "z-ai/glm-5.3-flashx-legal",
-    docgenModelTier3: process.env.DOCGEN_MODEL_TIER_3 || "deepseek/deepseek-v4-pro",
+    docgenModelTier1: process.env.DOCGEN_MODEL_TIER_1 || "qwen/qwen3.8-flash",
+    docgenModelTier2: process.env.DOCGEN_MODEL_TIER_2 || "deepseek/deepseek-v3.2",
+    docgenModelTier3: process.env.DOCGEN_MODEL_TIER_3 || "z-ai/glm-5.3-flashx-legal",
     docgenCustomApiUrl: process.env.DOCGEN_CUSTOM_API_URL || "",
   };
 

@@ -48,7 +48,7 @@ export function resolveModelSlotForTier(
     const primaryModel =
       settings?.docgenModelTier1?.trim() ||
       process.env.DOCGEN_MODEL_TIER_1?.trim() ||
-      (hasOpenRouter ? "deepseek/deepseek-v3.2" : "openai/gpt-oss-20b");
+      (hasOpenRouter ? "qwen/qwen3.8-flash" : "openai/gpt-oss-20b");
     return { tier, primaryModel, customApiUrl, customApiKey };
   }
 
@@ -56,13 +56,13 @@ export function resolveModelSlotForTier(
     const primaryModel =
       settings?.docgenModelTier3?.trim() ||
       process.env.DOCGEN_MODEL_TIER_3?.trim() ||
-      (hasOpenRouter ? "deepseek/deepseek-v4-pro" : "gemini-3.1-pro-preview");
+      (hasOpenRouter ? "z-ai/glm-5.3-flashx-legal" : "gemini-3.1-pro-preview");
     return { tier, primaryModel, customApiUrl, customApiKey };
   }
 
   const primaryModel =
     settings?.docgenModelTier2?.trim() ||
     process.env.DOCGEN_MODEL_TIER_2?.trim() ||
-    (hasOpenRouter ? "z-ai/glm-5.3-flashx-legal" : "gemini-3.8-flash");
+    (hasOpenRouter ? "deepseek/deepseek-v3.2" : "gemini-3.8-flash");
   return { tier: "tier2", primaryModel, customApiUrl, customApiKey };
 }

@@ -80,6 +80,7 @@ async function callModelForLegalDraft(params: {
     const orPayload: Record<string, unknown> = {
       model,
       temperature: 0.2,
+      provider: { sort: "throughput" },
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },
@@ -87,6 +88,8 @@ async function callModelForLegalDraft(params: {
     };
     if (usesBoundedReasoning) {
       orPayload.reasoning = { effort: "low" };
+    } else if (lowerModel.includes("qwen3")) {
+      orPayload.reasoning = { effort: "none" };
     }
 
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
