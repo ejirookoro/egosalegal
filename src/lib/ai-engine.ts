@@ -676,7 +676,7 @@ export async function generateAssistantResponse(params: {
             llmJson = await callOpenAiCompatible({
               url: "https://openrouter.ai/api/v1/chat/completions",
               apiKey: openRouterKey,
-              model: process.env.OPENROUTER_MODEL || "anthropic/claude-haiku-5.5",
+              model: process.env.OPENROUTER_MODEL || "qwen/qwen3.8-flash",
               providerLabel: "OpenRouter",
               messages,
               existingIntake: heuristicIntake,
@@ -699,7 +699,7 @@ export async function generateAssistantResponse(params: {
       llmJson = await callOpenAiCompatible({
         url: "https://openrouter.ai/api/v1/chat/completions",
         apiKey: openRouterKey,
-        model: process.env.OPENROUTER_MODEL || "anthropic/claude-haiku-5.5",
+        model: process.env.OPENROUTER_MODEL || "qwen/qwen3.8-flash",
         providerLabel: "OpenRouter",
         messages,
         existingIntake: heuristicIntake,

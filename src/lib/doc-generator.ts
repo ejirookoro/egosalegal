@@ -72,6 +72,23 @@ async function callModelForLegalDraft(params: {
     lowerModel.startsWith("gemini-") || lowerModel.startsWith("gemma-");
 
   if (openRouterKey && !isGroqNativeModel && !isDirectGeminiModel) {
+    const usesBoundedReasoning =
+      lowerModel.includes("deepseek-v4") ||
+      lowerModel.includes("deepseek-r1") ||
+      lowerModel.includes("glm-5");
+
+    const orPayload: Record<string, unknown> = {
+      model,
+      temperature: 0.2,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+    };
+    if (usesBoundedReasoning) {
+      orPayload.reasoning = { effort: "low" };
+    }
+
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -80,15 +97,8 @@ async function callModelForLegalDraft(params: {
         "HTTP-Referer": `https://${process.env.domain || "egosalegal.com"}`,
         "X-Title": "Egosa Legal Document Studio",
       },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-      }),
-      signal: AbortSignal.timeout(28_000),
+      body: JSON.stringify(orPayload),
+      signal: AbortSignal.timeout(26_000),
     });
     if (!res.ok) throw new Error(`OpenRouter docgen status ${res.status}`);
     const data = await res.json();
@@ -268,7 +278,9 @@ Draft the complete, publication-grade Texas legal instrument now.`;
   const candidateModels = Array.from(
     new Set([
       slot.primaryModel,
-      ...(hasOr ? ["anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-5.5"] : []),
+      ...(hasOr
+        ? ["z-ai/glm-5.3-flashx-legal", "deepseek/deepseek-v3.2", "qwen/qwen3.8-flash"]
+        : []),
       process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash",
       process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-120b",
     ])
