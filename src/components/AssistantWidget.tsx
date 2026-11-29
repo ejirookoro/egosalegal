@@ -41,7 +41,7 @@ const QUICK_QUESTIONS = [
 
 function createInitialGreeting(): ChatMessage {
   return {
-    id: "msg_welcome",
+    id: `msg_welcome_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     role: "assistant",
     content: FIRM_INFO.greeting,
     timestamp: new Date().toISOString(),

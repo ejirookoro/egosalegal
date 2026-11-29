@@ -15,6 +15,8 @@ import {
 } from "@/lib/pricing-data";
 import { checkRateLimit, isAdminAuthorized } from "@/lib/security";
 
+export const maxDuration = 60;
+
 export async function GET(req: NextRequest) {
   if (!isAdminAuthorized(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

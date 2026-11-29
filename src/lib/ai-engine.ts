@@ -570,6 +570,7 @@ async function callOpenAiCompatible(params: {
       response_format: { type: "json_object" },
       messages: apiMessages,
     }),
+    signal: AbortSignal.timeout(8_000),
   });
 
   if (!res.ok) throw new Error(`${params.providerLabel} error ${res.status}`);
@@ -609,6 +610,7 @@ async function callGeminiApi(
         responseMimeType: "application/json",
       },
     }),
+    signal: AbortSignal.timeout(8_000),
   });
 
   if (!res.ok) throw new Error(`Gemini error ${res.status}`);
@@ -654,17 +656,24 @@ export async function generateAssistantResponse(params: {
 
   try {
     if (process.env.GROQ_API_KEY) {
-      usedProvider = `Groq (${process.env.GROQ_MODEL || "openai/gpt-oss-120b"})`;
-      llmJson = await callOpenAiCompatible({
-        url: "https://api.groq.com/openai/v1/chat/completions",
-        apiKey: process.env.GROQ_API_KEY,
-        model: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
-        providerLabel: "Groq",
-        messages,
-        existingIntake: heuristicIntake,
-      });
+      try {
+        usedProvider = "Egosa Legal Assistant";
+        llmJson = await callOpenAiCompatible({
+          url: "https://api.groq.com/openai/v1/chat/completions",
+          apiKey: process.env.GROQ_API_KEY,
+          model: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
+          providerLabel: "Groq",
+          messages,
+          existingIntake: heuristicIntake,
+        });
+      } catch {
+        // Automatic fast failover to Gemini if primary cloud model times out or rate-limits
+        if (process.env.GEMINI_API_KEY) {
+          llmJson = await callGeminiApi(messages, heuristicIntake);
+        }
+      }
     } else if (process.env.GEMINI_API_KEY) {
-      usedProvider = `Gemini (${process.env.GEMINI_MODEL || "gemini-2.5-flash"})`;
+      usedProvider = "Egosa Legal Assistant";
       llmJson = await callGeminiApi(messages, heuristicIntake);
     } else if (process.env.OPENROUTER_API_KEY) {
       usedProvider = `OpenRouter (${process.env.OPENROUTER_MODEL || "llama-3.3-70b-instruct:free"})`;

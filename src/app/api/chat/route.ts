@@ -5,6 +5,8 @@ import { upsertLeadSession } from "@/lib/lead-store";
 import { checkRateLimit } from "@/lib/security";
 import { ChatApiResponse, ChatMessage, IntakeData } from "@/lib/types";
 
+export const maxDuration = 60;
+
 export async function POST(req: NextRequest) {
   const rate = checkRateLimit(req, 30, 60_000);
   if (!rate.allowed) {
@@ -82,23 +84,31 @@ export async function POST(req: NextRequest) {
         lastUserText
       );
 
-    const lead = await upsertLeadSession({
-      sessionId,
-      intake: aiResult.extractedIntake,
-      priority: aiResult.priority,
-      escalated: aiResult.escalated,
-      escalationReasons: aiResult.escalationReasons,
-      messages: fullTranscript,
-      forwarded: confirmedForward,
-    });
+    let savedLeadId = `lead_${Date.now()}`;
+    let savedIntake = aiResult.extractedIntake;
+    try {
+      const lead = await upsertLeadSession({
+        sessionId,
+        intake: aiResult.extractedIntake,
+        priority: aiResult.priority,
+        escalated: aiResult.escalated,
+        escalationReasons: aiResult.escalationReasons,
+        messages: fullTranscript,
+        forwarded: confirmedForward,
+      });
+      savedLeadId = lead.id;
+      savedIntake = lead.intake;
 
-    // Optional external webhook hook (e.g. Zapier / Clio Grow / Make / Slack)
-    if (confirmedForward && process.env.INTAKE_WEBHOOK_URL) {
-      fetch(process.env.INTAKE_WEBHOOK_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ event: "lead.forwarded", lead }),
-      }).catch(() => {});
+      // Optional external webhook hook (e.g. Zapier / Clio Grow / Make / Slack)
+      if (confirmedForward && process.env.INTAKE_WEBHOOK_URL) {
+        fetch(process.env.INTAKE_WEBHOOK_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ event: "lead.forwarded", lead }),
+        }).catch(() => {});
+      }
+    } catch (dbErr) {
+      console.warn("Non-fatal lead persistence warning in /api/chat:", dbErr);
     }
 
     const payload: ChatApiResponse = {
@@ -108,10 +118,10 @@ export async function POST(req: NextRequest) {
       escalated: aiResult.escalated,
       escalationReasons: aiResult.escalationReasons,
       priority: aiResult.priority,
-      intake: lead.intake,
+      intake: savedIntake,
       readyToForward: aiResult.readyToForward,
       suggestBooking: aiResult.suggestBooking,
-      leadId: lead.id,
+      leadId: savedLeadId,
     };
 
     return NextResponse.json(payload);

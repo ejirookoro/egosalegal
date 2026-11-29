@@ -155,30 +155,14 @@ async function createTursoAdapter(url: string, authToken?: string): Promise<Asyn
     authToken: authToken || undefined,
   });
 
-  for (const stmt of SCHEMA_STATEMENTS) {
-    await client.execute(stmt);
-  }
-  try {
-    await client.execute("ALTER TABLE leads ADD COLUMN opposing_party TEXT");
-  } catch {
-    // Column already exists
-  }
-  try {
-    await client.execute("ALTER TABLE appointments ADD COLUMN meeting_url TEXT");
-  } catch {
-    // Column already exists
-  }
-  try {
-    await client.execute("ALTER TABLE appointments ADD COLUMN host_email TEXT");
-  } catch {
-    // Column already exists
-  }
+  // Execute all schema DDL statements in a single batched HTTP pipeline roundtrip (~100ms instead of 15 roundtrips)
+  await client.batch(SCHEMA_STATEMENTS, "write");
 
   const hostLabel = url.replace(/^libsql:\/\//, "").replace(/^https?:\/\//, "");
 
   const adapter: AsyncDbAdapter = {
     mode: "turso",
-    label: "Turso Cloud SQLite (Persistent)",
+    label: "Cloud Storage",
     fileOrUrl: hostLabel,
     execute: async (sql: string, args: InValue[] = []) => {
       const res = await client.execute({ sql, args });
@@ -516,15 +500,12 @@ async function replaceMessagesForLead(
 ) {
   if (!messages || messages.length === 0) return;
   await db.executeRun("DELETE FROM messages WHERE lead_id = ?", [leadId]);
-  const insertSql = `
-    INSERT INTO messages (
-      id, lead_id, seq, role, content, timestamp, escalated, escalation_triggers, ready_to_forward
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `;
+  const placeholders = messages.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?)").join(", ");
+  const flatArgs: InValue[] = [];
   for (let idx = 0; idx < messages.length; idx++) {
     const m = messages[idx];
-    await db.executeRun(insertSql, [
-      m.id || `${leadId}_msg_${idx}`,
+    flatArgs.push(
+      `${leadId}_msg_${idx}`,
       leadId,
       idx,
       m.role,
@@ -532,9 +513,15 @@ async function replaceMessagesForLead(
       m.timestamp || new Date().toISOString(),
       m.escalated ? 1 : 0,
       JSON.stringify(m.escalationTriggers || []),
-      m.readyToForward ? 1 : 0,
-    ]);
+      m.readyToForward ? 1 : 0
+    );
   }
+  await db.executeRun(
+    `INSERT INTO messages (
+      id, lead_id, seq, role, content, timestamp, escalated, escalation_triggers, ready_to_forward
+    ) VALUES ${placeholders}`,
+    flatArgs
+  );
 }
 
 export async function getLeads(): Promise<LeadRecord[]> {
