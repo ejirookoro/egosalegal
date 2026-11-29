@@ -1,5 +1,8 @@
 import crypto from "crypto";
-import { resolveModelSlotForTier } from "./modelTiers";
+import {
+  getNormalizedOpenRouterKey,
+  resolveModelSlotForTier,
+} from "./modelTiers";
 import { SelfServeDocumentItem } from "./pricing-data";
 import { DocumentOrderRecord, FirmSettings } from "./types";
 
@@ -59,11 +62,41 @@ async function callModelForLegalDraft(params: {
     return data?.choices?.[0]?.message?.content?.trim() || null;
   }
 
-  // 2. Gemini family routing when model starts with gemini- or gemma-
-  if (
-    (lowerModel.startsWith("gemini") || lowerModel.startsWith("gemma")) &&
-    process.env.GEMINI_API_KEY
-  ) {
+  // 2. OpenRouter routing for multi-provider models (e.g. anthropic/*, google/*, openai/gpt-4*, openai/gpt-5*, deepseek/*)
+  const openRouterKey = getNormalizedOpenRouterKey();
+  const isGroqNativeModel =
+    lowerModel.startsWith("openai/gpt-oss") ||
+    lowerModel.startsWith("qwen/") ||
+    lowerModel.startsWith("allam-");
+  const isDirectGeminiModel =
+    lowerModel.startsWith("gemini-") || lowerModel.startsWith("gemma-");
+
+  if (openRouterKey && !isGroqNativeModel && !isDirectGeminiModel) {
+    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${openRouterKey}`,
+        "HTTP-Referer": `https://${process.env.domain || "egosalegal.com"}`,
+        "X-Title": "Egosa Legal Document Studio",
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.2,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+      }),
+      signal: AbortSignal.timeout(28_000),
+    });
+    if (!res.ok) throw new Error(`OpenRouter docgen status ${res.status}`);
+    const data = await res.json();
+    return data?.choices?.[0]?.message?.content?.trim() || null;
+  }
+
+  // 3. Direct Gemini family routing when model starts with gemini- or gemma-
+  if (isDirectGeminiModel && process.env.GEMINI_API_KEY) {
     const key = process.env.GEMINI_API_KEY.trim();
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
     const res = await fetch(url, {
@@ -230,12 +263,14 @@ ${formattedInputs}
 
 Draft the complete, publication-grade Texas legal instrument now.`;
 
-  // Try primary complexity-tier slot first, then fallback slot if needed, then deterministic Texas legal builder
+  // Try primary complexity-tier slot first, then OpenRouter/Gemini/Groq fallbacks, then deterministic Texas legal builder
+  const hasOr = Boolean(getNormalizedOpenRouterKey());
   const candidateModels = Array.from(
     new Set([
       slot.primaryModel,
-      process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-120b",
+      ...(hasOr ? ["anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-5.5"] : []),
       process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash",
+      process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-120b",
     ])
   );
 

@@ -833,9 +833,9 @@ export async function getSettings(): Promise<FirmSettings> {
     dayEndHour: "17:00",
     slotDurationMin: "30",
     blockedDates: "",
-    docgenModelTier1: process.env.DOCGEN_MODEL_TIER_1 || "openai/gpt-oss-20b",
-    docgenModelTier2: process.env.DOCGEN_MODEL_TIER_2 || "gemini-3.8-flash",
-    docgenModelTier3: process.env.DOCGEN_MODEL_TIER_3 || "gemini-3.1-pro-preview",
+    docgenModelTier1: process.env.DOCGEN_MODEL_TIER_1 || "anthropic/claude-haiku-5.5",
+    docgenModelTier2: process.env.DOCGEN_MODEL_TIER_2 || "anthropic/claude-sonnet-5.5",
+    docgenModelTier3: process.env.DOCGEN_MODEL_TIER_3 || "anthropic/claude-opus-5.5",
     docgenCustomApiUrl: process.env.DOCGEN_CUSTOM_API_URL || "",
   };
 

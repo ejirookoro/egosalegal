@@ -1,6 +1,7 @@
 import { EGOSA_SYSTEM_PROMPT, FIRM_INFO } from "./knowledge";
 import { analyzeEscalationAndPriority, inferMatterCategory } from "./escalation";
 import { mergeIntake } from "./lead-store";
+import { getNormalizedOpenRouterKey } from "./modelTiers";
 import { ChatMessage, IntakeData, PriorityLevel } from "./types";
 
 interface StructuredAiResult {
@@ -654,6 +655,8 @@ export async function generateAssistantResponse(params: {
   let llmJson: Record<string, unknown> | null = null;
   let usedProvider = "";
 
+  const openRouterKey = getNormalizedOpenRouterKey();
+
   try {
     if (process.env.GROQ_API_KEY) {
       try {
@@ -667,20 +670,36 @@ export async function generateAssistantResponse(params: {
           existingIntake: heuristicIntake,
         });
       } catch {
-        // Automatic fast failover to Gemini if primary cloud model times out or rate-limits
-        if (process.env.GEMINI_API_KEY) {
+        // Automatic fast failover to OpenRouter or Gemini if primary cloud model times out or rate-limits
+        if (openRouterKey) {
+          try {
+            llmJson = await callOpenAiCompatible({
+              url: "https://openrouter.ai/api/v1/chat/completions",
+              apiKey: openRouterKey,
+              model: process.env.OPENROUTER_MODEL || "anthropic/claude-haiku-5.5",
+              providerLabel: "OpenRouter",
+              messages,
+              existingIntake: heuristicIntake,
+              extraHeaders: {
+                "HTTP-Referer": `https://${FIRM_INFO.domain}`,
+                "X-Title": "Egosa Legal Virtual Assistant",
+              },
+            });
+          } catch {
+            if (process.env.GEMINI_API_KEY) {
+              llmJson = await callGeminiApi(messages, heuristicIntake);
+            }
+          }
+        } else if (process.env.GEMINI_API_KEY) {
           llmJson = await callGeminiApi(messages, heuristicIntake);
         }
       }
-    } else if (process.env.GEMINI_API_KEY) {
+    } else if (openRouterKey) {
       usedProvider = "Egosa Legal Assistant";
-      llmJson = await callGeminiApi(messages, heuristicIntake);
-    } else if (process.env.OPENROUTER_API_KEY) {
-      usedProvider = `OpenRouter (${process.env.OPENROUTER_MODEL || "llama-3.3-70b-instruct:free"})`;
       llmJson = await callOpenAiCompatible({
         url: "https://openrouter.ai/api/v1/chat/completions",
-        apiKey: process.env.OPENROUTER_API_KEY,
-        model: process.env.OPENROUTER_MODEL || "meta-llama/llama-3.3-70b-instruct:free",
+        apiKey: openRouterKey,
+        model: process.env.OPENROUTER_MODEL || "anthropic/claude-haiku-5.5",
         providerLabel: "OpenRouter",
         messages,
         existingIntake: heuristicIntake,
@@ -689,6 +708,9 @@ export async function generateAssistantResponse(params: {
           "X-Title": "Egosa Legal Virtual Assistant",
         },
       });
+    } else if (process.env.GEMINI_API_KEY) {
+      usedProvider = "Egosa Legal Assistant";
+      llmJson = await callGeminiApi(messages, heuristicIntake);
     } else if (process.env.OLLAMA_BASE_URL) {
       const base = process.env.OLLAMA_BASE_URL.replace(/\/$/, "");
       usedProvider = `Ollama (${process.env.OLLAMA_MODEL || "llama3.2"})`;
