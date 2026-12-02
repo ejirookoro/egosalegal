@@ -229,6 +229,14 @@ export default function DocumentCreator({ initialServiceId }: DocumentCreatorPro
                 <Printer className="w-4 h-4 text-[#D4AF63]" />
                 Open Print / Save PDF
               </a>
+              <Link
+                href={`/engage?track=attorney_review_upgrade&orderId=${encodeURIComponent(
+                  result.order.id
+                )}`}
+                className="inline-flex items-center gap-2 rounded-full border border-[#D4AF63]/50 hover:border-[#D4AF63] text-[#D4AF63] font-bold text-xs uppercase tracking-wider px-5 py-3.5 transition"
+              >
+                Add Attorney Review or Upgrade →
+              </Link>
             </div>
           </div>
 
@@ -541,8 +549,6 @@ export default function DocumentCreator({ initialServiceId }: DocumentCreatorPro
                 const computedPrice =
                   addon.pricingType === "percent"
                     ? Math.round(activeDoc.price * addon.amount)
-                    : membershipPlan !== "none" && addon.id === "attorney_review"
-                    ? Math.round(addon.amount * 0.85)
                     : addon.amount;
 
                 return (
@@ -684,7 +690,7 @@ export default function DocumentCreator({ initialServiceId }: DocumentCreatorPro
             <div className="rounded-xl bg-white/5 border border-white/10 p-3 text-[11px] text-slate-300 flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 text-[#D4AF63] shrink-0 mt-0.5" />
               <span>
-                <strong>14-Day 100% Upgrade Credit:</strong> Need full custom attorney drafting (${activeDoc.attorneyDraftPrice.toLocaleString()})? 100% of your self-serve fee credits toward full firm engagement within 14 days.
+                <strong>14-Day 100% Upgrade Credit:</strong> Need licensed attorney review or full custom firm drafting? 100% of your self-serve fee credits automatically if you commit to engage counsel within 14 days.
               </span>
             </div>
 
@@ -722,9 +728,12 @@ export default function DocumentCreator({ initialServiceId }: DocumentCreatorPro
             </button>
 
             <p className="text-center text-[11px] text-slate-400">
-              Prefer full attorney drafting from the start?{" "}
-              <Link href="/pricing" className="text-[#D4AF63] underline">
-                View Full Law-Firm Fee Schedule
+              Prefer attorney-led drafting or review from the start?{" "}
+              <Link
+                href={`/engage?track=${activeDoc.engageTrack}`}
+                className="text-[#D4AF63] underline"
+              >
+                Start Tailored Firm Engagement →
               </Link>
             </p>
           </div>

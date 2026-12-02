@@ -77,7 +77,7 @@ export default async function SelfServeDocumentsPage({
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-[#D4AF63]" />
-                Optional Attorney Review (+$195)
+                Optional Attorney Engagement &amp; Sign-Off Available
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-[#D4AF63]" />

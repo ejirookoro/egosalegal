@@ -163,7 +163,10 @@ export default function HomePage() {
               Self-Serve Documents
             </Link>
             <Link href="/pricing" className="nav-legal-link whitespace-nowrap hover:text-[#D4AF63] transition">
-              Pricing
+              Self-Serve Pricing
+            </Link>
+            <Link href="/engage" className="nav-legal-link whitespace-nowrap hover:text-[#D4AF63] transition">
+              Engage Counsel
             </Link>
             <a href="#education-hub" className="nav-legal-link whitespace-nowrap hover:text-[#D4AF63] transition">
               Legal Education
@@ -224,7 +227,14 @@ export default function HomePage() {
                 onClick={() => setMobileNavOpen(false)}
                 className="hover:text-[#D4AF63]"
               >
-                Transparent Pricing &amp; Fee Schedule
+                Self-Serve Document Pricing
+              </Link>
+              <Link
+                href="/engage"
+                onClick={() => setMobileNavOpen(false)}
+                className="hover:text-[#D4AF63]"
+              >
+                Engage Firm Counsel
               </Link>
               <a
                 href="#education-hub"
@@ -454,10 +464,10 @@ export default function HomePage() {
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
-                href="/pricing"
+                href="/engage"
                 className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-white/10 hover:bg-white/15 border border-white/20 text-white font-semibold text-xs uppercase tracking-wider py-3.5 px-6 transition"
               >
-                View Full Fee Schedule
+                Engage Firm Counsel →
               </Link>
             </div>
           </div>

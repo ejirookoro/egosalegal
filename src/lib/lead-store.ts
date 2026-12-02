@@ -8,6 +8,8 @@ import {
   ChatMessage,
   DocumentOrderRecord,
   DocumentOrderStatus,
+  EngagementCommitmentRecord,
+  EngagementStatus,
   FirmSettings,
   IntakeData,
   LeadRecord,
@@ -147,6 +149,32 @@ const SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_portal_users_email ON portal_users(email)`,
+  `CREATE TABLE IF NOT EXISTS engagement_commitments (
+    id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    track_id TEXT NOT NULL,
+    scenario_id TEXT NOT NULL,
+    service_title TEXT NOT NULL,
+    billing_basis TEXT NOT NULL,
+    client_name TEXT NOT NULL,
+    client_email TEXT NOT NULL,
+    client_phone TEXT NOT NULL,
+    business_name TEXT NOT NULL DEFAULT '',
+    opposing_party TEXT NOT NULL DEFAULT 'N/A',
+    state TEXT NOT NULL DEFAULT 'Texas',
+    matter_summary TEXT NOT NULL DEFAULT '',
+    base_fee REAL NOT NULL DEFAULT 0,
+    rush_requested INTEGER NOT NULL DEFAULT 0,
+    rush_surcharge REAL NOT NULL DEFAULT 0,
+    self_serve_credit REAL NOT NULL DEFAULT 0,
+    credited_order_id TEXT,
+    agreed_fee REAL NOT NULL DEFAULT 0,
+    deliverables TEXT NOT NULL DEFAULT '',
+    turnaround_revisions TEXT NOT NULL DEFAULT '',
+    electronic_signature TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Accepted — Pending Conflict Check'
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_engagements_created ON engagement_commitments(created_at DESC)`,
 ];
 
 async function createTursoAdapter(url: string, authToken?: string): Promise<AsyncDbAdapter> {
@@ -1217,7 +1245,7 @@ export async function exportDatabaseBackup(): Promise<{
     ...SCHEMA_STATEMENTS.map((s) => `${s};`),
   ];
 
-  for (const table of ["leads", "messages", "appointments", "document_orders", "portal_users", "settings"]) {
+  for (const table of ["leads", "messages", "appointments", "document_orders", "engagement_commitments", "portal_users", "settings"]) {
     const rows = await db.execute(`SELECT * FROM ${table}`);
     for (const r of rows) {
       const cols = Object.keys(r);
@@ -1447,10 +1475,11 @@ export async function deletePortalUserById(id: string): Promise<boolean> {
 export async function getClientPortalRecords(clientEmail: string): Promise<{
   orders: DocumentOrderRecord[];
   appointments: AppointmentRecord[];
+  engagements: EngagementCommitmentRecord[];
 }> {
   const db = await getDb();
   const normalized = clientEmail.trim().toLowerCase();
-  const [orderRows, apptRows] = await Promise.all([
+  const [orderRows, apptRows, engRows] = await Promise.all([
     db.execute(
       "SELECT * FROM document_orders WHERE LOWER(client_email) = ? ORDER BY datetime(created_at) DESC",
       [normalized]
@@ -1459,10 +1488,207 @@ export async function getClientPortalRecords(clientEmail: string): Promise<{
       "SELECT * FROM appointments WHERE LOWER(email) = ? ORDER BY date_iso DESC, start_time DESC",
       [normalized]
     ),
+    db.execute(
+      "SELECT * FROM engagement_commitments WHERE LOWER(client_email) = ? ORDER BY datetime(created_at) DESC",
+      [normalized]
+    ),
   ]);
 
   return {
     orders: orderRows.map(rowToDocumentOrder),
     appointments: apptRows.map(rowToAppointment),
+    engagements: engRows.map(rowToEngagementCommitment),
   };
+}
+
+function rowToEngagementCommitment(
+  row: Record<string, unknown>
+): EngagementCommitmentRecord {
+  return {
+    id: String(row.id),
+    createdAt: String(row.created_at),
+    trackId: String(row.track_id),
+    scenarioId: String(row.scenario_id),
+    serviceTitle: String(row.service_title),
+    billingBasis: String(row.billing_basis),
+    clientName: String(row.client_name),
+    clientEmail: String(row.client_email),
+    clientPhone: String(row.client_phone || ""),
+    businessName: String(row.business_name || ""),
+    opposingParty: String(row.opposing_party || "N/A"),
+    state: String(row.state || "Texas"),
+    matterSummary: String(row.matter_summary || ""),
+    baseFee: Number(row.base_fee || 0),
+    rushRequested: Boolean(Number(row.rush_requested)),
+    rushSurcharge: Number(row.rush_surcharge || 0),
+    selfServeCreditApplied: Number(row.self_serve_credit || 0),
+    creditedOrderId:
+      typeof row.credited_order_id === "string" && row.credited_order_id.length > 0
+        ? row.credited_order_id
+        : undefined,
+    agreedFee: Number(row.agreed_fee || 0),
+    deliverables: String(row.deliverables || ""),
+    turnaroundAndRevisions: String(row.turnaround_revisions || ""),
+    electronicSignature: String(row.electronic_signature || ""),
+    status:
+      (row.status as EngagementStatus) || "Accepted — Pending Conflict Check",
+  };
+}
+
+export async function findEligible14DaySelfServeOrder(params: {
+  clientEmail: string;
+  explicitOrderId?: string;
+}): Promise<{ orderId: string; creditAmount: number } | null> {
+  const db = await getDb();
+  const cutoffIso = new Date(Date.now() - 14 * 86_400_000).toISOString();
+  const normalizedEmail = params.clientEmail.trim().toLowerCase();
+
+  // Check already-credited order IDs so a single order isn't double-credited
+  const usedRows = await db.execute(
+    "SELECT credited_order_id FROM engagement_commitments WHERE credited_order_id IS NOT NULL"
+  );
+  const usedIds = new Set(
+    usedRows.map((r) => String(r.credited_order_id || "")).filter(Boolean)
+  );
+
+  if (params.explicitOrderId?.trim()) {
+    const oid = params.explicitOrderId.trim();
+    if (!usedIds.has(oid)) {
+      const rows = await db.execute(
+        "SELECT id, base_price, total_price, created_at, client_email FROM document_orders WHERE id = ? LIMIT 1",
+        [oid]
+      );
+      if (
+        rows.length > 0 &&
+        String(rows[0].created_at) >= cutoffIso &&
+        String(rows[0].client_email || "").trim().toLowerCase() === normalizedEmail
+      ) {
+        const amt = Number(rows[0].base_price || rows[0].total_price || 0);
+        if (amt > 0) return { orderId: oid, creditAmount: amt };
+      }
+    }
+  }
+
+  const recentRows = await db.execute(
+    "SELECT id, base_price, total_price, created_at FROM document_orders WHERE LOWER(client_email) = ? AND created_at >= ? ORDER BY datetime(created_at) DESC",
+    [normalizedEmail, cutoffIso]
+  );
+  for (const r of recentRows) {
+    const oid = String(r.id);
+    if (!usedIds.has(oid)) {
+      const amt = Number(r.base_price || r.total_price || 0);
+      if (amt > 0) return { orderId: oid, creditAmount: amt };
+    }
+  }
+  return null;
+}
+
+export async function createEngagementCommitment(params: {
+  trackId: string;
+  scenarioId: string;
+  serviceTitle: string;
+  billingBasis: string;
+  clientName: string;
+  clientEmail: string;
+  clientPhone: string;
+  businessName?: string;
+  opposingParty?: string;
+  state?: string;
+  matterSummary?: string;
+  baseFee: number;
+  rushRequested: boolean;
+  rushSurcharge: number;
+  selfServeCreditApplied: number;
+  creditedOrderId?: string;
+  agreedFee: number;
+  deliverables: string;
+  turnaroundAndRevisions: string;
+  electronicSignature: string;
+}): Promise<EngagementCommitmentRecord> {
+  const db = await getDb();
+  const id = `eng_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const now = new Date().toISOString();
+
+  await db.executeRun(
+    `INSERT INTO engagement_commitments (
+      id, created_at, track_id, scenario_id, service_title, billing_basis,
+      client_name, client_email, client_phone, business_name, opposing_party,
+      state, matter_summary, base_fee, rush_requested, rush_surcharge,
+      self_serve_credit, credited_order_id, agreed_fee, deliverables,
+      turnaround_revisions, electronic_signature, status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      now,
+      params.trackId,
+      params.scenarioId,
+      params.serviceTitle,
+      params.billingBasis,
+      params.clientName.trim(),
+      params.clientEmail.trim(),
+      params.clientPhone.trim(),
+      (params.businessName || "").trim(),
+      (params.opposingParty || "N/A").trim(),
+      (params.state || "Texas").trim(),
+      (params.matterSummary || "").trim(),
+      params.baseFee,
+      params.rushRequested ? 1 : 0,
+      params.rushSurcharge,
+      params.selfServeCreditApplied,
+      params.creditedOrderId || null,
+      params.agreedFee,
+      params.deliverables,
+      params.turnaroundAndRevisions,
+      params.electronicSignature.trim(),
+      "Accepted — Pending Conflict Check",
+    ]
+  );
+
+  return (await getEngagementCommitmentById(id))!;
+}
+
+export async function getEngagementCommitments(): Promise<
+  EngagementCommitmentRecord[]
+> {
+  const db = await getDb();
+  const rows = await db.execute(
+    "SELECT * FROM engagement_commitments ORDER BY datetime(created_at) DESC"
+  );
+  return rows.map(rowToEngagementCommitment);
+}
+
+export async function getEngagementCommitmentById(
+  id: string
+): Promise<EngagementCommitmentRecord | null> {
+  const db = await getDb();
+  const rows = await db.execute(
+    "SELECT * FROM engagement_commitments WHERE id = ?",
+    [id]
+  );
+  if (rows.length === 0) return null;
+  return rowToEngagementCommitment(rows[0]);
+}
+
+export async function updateEngagementCommitmentStatus(
+  id: string,
+  status: EngagementStatus
+): Promise<EngagementCommitmentRecord | null> {
+  const db = await getDb();
+  const res = await db.executeRun(
+    "UPDATE engagement_commitments SET status = ? WHERE id = ?",
+    [status, id]
+  );
+  if (res.changes === 0) return null;
+  return getEngagementCommitmentById(id);
+}
+
+export async function deleteEngagementCommitmentById(
+  id: string
+): Promise<boolean> {
+  const db = await getDb();
+  const res = await db.executeRun(
+    "DELETE FROM engagement_commitments WHERE id = ?",
+    [id]
+  );
+  return res.changes > 0;
 }

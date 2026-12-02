@@ -283,10 +283,10 @@ export const FIRM_INFO = {
     },
     {
       category: "Pricing & Self-Serve Documents",
-      question: "Do you offer flat-fee pricing or self-serve legal document creation?",
-      keywords: ["price", "pricing", "cost", "flat fee", "self-serve", "document creation"],
+      question: "How do your self-serve document prices and custom firm engagements work?",
+      keywords: ["price", "pricing", "cost", "flat fee", "self-serve", "document creation", "engage"],
       answer:
-        "Yes. Egosa Legal PLLC publishes a transparent flat-fee and monthly Outside General Counsel schedule at egosalegal.com/pricing, and offers an instant Self-Serve Texas Legal Document Studio at egosalegal.com/documents ($49–$299) with optional Attorney Review and a 100% 14-day credit if you upgrade to full firm representation.",
+        "Self-serve Texas legal documents are available immediately online at egosalegal.com/documents ($49–$299, or $49/mo with the Self-Serve Business Pass). When you are ready to retain Egosa Legal PLLC for attorney review, custom drafting, entity formation, real estate, estate planning, probate, or ongoing counsel, our automated Engagement Scope Matcher at egosalegal.com/engage presents your tailored flat-fee or retainer proposal based on your exact use case—crediting 100% of any qualifying self-serve fee within 14 days.",
     },
   ],
 };

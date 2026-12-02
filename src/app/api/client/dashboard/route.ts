@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { signOrderDownloadToken } from "@/lib/doc-generator";
+import { signEngagementSummaryToken } from "@/lib/firm-fee-engine";
 import { getClientPortalRecords } from "@/lib/lead-store";
 import { getAuthenticatedSession } from "@/lib/security";
 
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const { orders, appointments } = await getClientPortalRecords(
+  const { orders, appointments, engagements } = await getClientPortalRecords(
     session.clientEmail
   );
 
@@ -29,10 +30,22 @@ export async function GET(req: NextRequest) {
     accessToken: signOrderDownloadToken(o.id),
   }));
 
+  const sanitizedEngagements = engagements.map((e) => ({
+    id: e.id,
+    createdAt: e.createdAt,
+    serviceTitle: e.serviceTitle,
+    billingBasis: e.billingBasis,
+    agreedFee: e.agreedFee,
+    status: e.status,
+    deliverables: e.deliverables,
+    accessToken: signEngagementSummaryToken(e.id),
+  }));
+
   return NextResponse.json({
     displayName: session.name,
     clientEmail: session.clientEmail,
     orders: sanitizedOrders,
     appointments,
+    engagements: sanitizedEngagements,
   });
 }

@@ -35,6 +35,8 @@ import {
   AppointmentStatus,
   DocumentOrderRecord,
   DocumentOrderStatus,
+  EngagementCommitmentRecord,
+  EngagementStatus,
   FirmSettings,
   LeadRecord,
   LeadStatus,
@@ -72,13 +74,16 @@ export default function AdminDashboardPage() {
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState("");
 
-  const [activeTab, setActiveTab] = useState<"leads" | "calendar" | "documents">(
-    "leads"
-  );
+  const [activeTab, setActiveTab] = useState<
+    "leads" | "engagements" | "calendar" | "documents"
+  >("leads");
 
   const [leads, setLeads] = useState<LeadRecord[]>([]);
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
   const [docOrders, setDocOrders] = useState<DocumentOrderRecord[]>([]);
+  const [engagements, setEngagements] = useState<
+    (EngagementCommitmentRecord & { accessToken?: string })[]
+  >([]);
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [priorityFilter, setPriorityFilter] = useState<"ALL" | PriorityLevel>("ALL");
@@ -125,11 +130,12 @@ export default function AdminDashboardPage() {
   const fetchDashboardData = async () => {
     setLoading(true);
     try {
-      const [leadsRes, apptsRes, settingsRes, docsRes] = await Promise.all([
+      const [leadsRes, apptsRes, settingsRes, docsRes, engRes] = await Promise.all([
         fetch("/api/leads"),
         fetch("/api/appointments?all=1"),
         fetch("/api/settings"),
         fetch("/api/documents"),
+        fetch("/api/engagement?admin=1"),
       ]);
       if (leadsRes.status === 401) {
         setAuthorized(false);
@@ -139,6 +145,7 @@ export default function AdminDashboardPage() {
       const apptsData = await apptsRes.json();
       const settingsData = await settingsRes.json();
       const docsData = docsRes.ok ? await docsRes.json() : { orders: [] };
+      const engData = engRes.ok ? await engRes.json() : { commitments: [] };
 
       if (Array.isArray(leadsData.leads)) {
         setLeads(leadsData.leads);
@@ -152,6 +159,9 @@ export default function AdminDashboardPage() {
       }
       if (Array.isArray(docsData.orders)) {
         setDocOrders(docsData.orders);
+      }
+      if (Array.isArray(engData.commitments)) {
+        setEngagements(engData.commitments);
       }
       if (settingsData.settings) {
         setSettings((prev) => ({ ...prev, ...settingsData.settings }));
@@ -322,6 +332,32 @@ export default function AdminDashboardPage() {
           o.id === id ? { ...order, accessToken: o.accessToken } : o
         )
       );
+    }
+  };
+
+  const handleUpdateEngagementStatus = async (
+    id: string,
+    status: EngagementStatus
+  ) => {
+    const res = await fetch(`/api/engagement/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    if (res.ok) {
+      const { commitment } = await res.json();
+      setEngagements((prev) =>
+        prev.map((c) =>
+          c.id === id ? { ...commitment, accessToken: c.accessToken } : c
+        )
+      );
+    }
+  };
+
+  const handleDeleteEngagement = async (id: string) => {
+    const res = await fetch(`/api/engagement/${id}`, { method: "DELETE" });
+    if (res.ok) {
+      setEngagements((prev) => prev.filter((c) => c.id !== id));
     }
   };
 
@@ -598,6 +634,17 @@ export default function AdminDashboardPage() {
                 Inquiries ({leads.length})
               </button>
               <button
+                onClick={() => setActiveTab("engagements")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  activeTab === "engagements"
+                    ? "bg-[#D4AF63] text-[#080E1A]"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <Scale className="w-3.5 h-3.5" />
+                Engagements ({engagements.length})
+              </button>
+              <button
                 onClick={() => setActiveTab("calendar")}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                   activeTab === "calendar"
@@ -858,6 +905,140 @@ export default function AdminDashboardPage() {
             </p>
           </div>
         </div>
+
+        {/* ============================================================
+            TAB: ACCEPTED FIRM ENGAGEMENTS & AUTOMATED FEE COMMITMENTS
+           ============================================================ */}
+        {activeTab === "engagements" && (
+          <div className="rounded-2xl bg-white border border-stone-200 p-6 space-y-5 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-100 pb-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Accepted Firm Engagements &amp; Automated Fee Commitments
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Prospective clients who matched their legal use case on /engage, completed conflict-check intake, and electronically agreed to the firm&apos;s automated flat fee or retainer.
+                </p>
+              </div>
+              <Link
+                href="/engage"
+                className="rounded-xl bg-[#080E1A] text-[#D4AF63] px-4 py-2 text-xs font-bold"
+              >
+                Open Engagement Flow ↗
+              </Link>
+            </div>
+
+            {engagements.length === 0 ? (
+              <div className="py-12 text-center text-sm text-slate-500">
+                No accepted firm engagement commitments yet. Prospective clients can request an automated scope &amp; fee proposal at{" "}
+                <Link href="/engage" className="text-[#9A7632] underline">
+                  /engage
+                </Link>
+                .
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {engagements.map((eng) => {
+                  const tokenParam = eng.accessToken
+                    ? `?token=${encodeURIComponent(eng.accessToken)}`
+                    : "";
+                  return (
+                    <div
+                      key={eng.id}
+                      className="rounded-2xl border border-stone-200 bg-[#FAF8F5] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-lg bg-[#080E1A] text-[#D4AF63] text-xs font-bold px-3 py-1">
+                            ${eng.agreedFee.toLocaleString()} USD
+                            {eng.billingBasis === "Monthly Retainer" ? "/mo" : ""}
+                          </span>
+                          <span className="text-xs font-semibold text-[#9A7632]">
+                            {eng.billingBasis}
+                          </span>
+                          {eng.rushRequested && (
+                            <span className="rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold px-2.5 py-0.5">
+                              +30% Rush Priority
+                            </span>
+                          )}
+                          {eng.selfServeCreditApplied > 0 && (
+                            <span className="rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold px-2.5 py-0.5">
+                              -${eng.selfServeCreditApplied} 14-Day Credit
+                            </span>
+                          )}
+                          <span className="text-xs text-slate-400">
+                            • {new Date(eng.createdAt).toLocaleString()}
+                          </span>
+                        </div>
+                        <p className="text-base font-bold text-slate-900">
+                          {eng.serviceTitle}
+                        </p>
+                        <p className="text-xs text-slate-600">
+                          Client: <strong>{eng.clientName}</strong> ({eng.clientEmail} •{" "}
+                          {eng.clientPhone} • {eng.state})
+                          {eng.businessName ? ` • Entity: ${eng.businessName}` : ""}
+                        </p>
+                        <p className="text-xs font-semibold text-[#9A7632]">
+                          Conflict Check Party: {eng.opposingParty || "N/A"} • Signed:{" "}
+                          <span className="italic text-slate-700">
+                            /s/ {eng.electronicSignature}
+                          </span>
+                        </p>
+                        {eng.matterSummary && (
+                          <p className="text-xs text-slate-600 pt-0.5">
+                            {eng.matterSummary}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <select
+                          value={eng.status}
+                          onChange={(e) =>
+                            void handleUpdateEngagementStatus(
+                              eng.id,
+                              e.target.value as EngagementStatus
+                            )
+                          }
+                          className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800"
+                        >
+                          <option value="Fee Agreed — Pending Conflict Check">
+                            Fee Agreed — Pending Conflict Check
+                          </option>
+                          <option value="Conflict Cleared — Onboarding">
+                            Conflict Cleared — Onboarding
+                          </option>
+                          <option value="Retained & Active">
+                            Retained &amp; Active
+                          </option>
+                          <option value="Declined / Closed">
+                            Declined / Closed
+                          </option>
+                        </select>
+                        <a
+                          href={`/api/engagement/${eng.id}/summary${tokenParam}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-stone-300 hover:border-slate-800 text-slate-800 px-3 py-1.5 text-xs font-semibold"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          Scope &amp; Fee PDF
+                        </a>
+                        <button
+                          onClick={() => void handleDeleteEngagement(eng.id)}
+                          className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          title="Delete commitment"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* ============================================================
             TAB 3: SELF-SERVE DOCUMENT ORDERS & AUTOMATED BILLING

@@ -130,6 +130,12 @@ export default function BookingModal({
 
   const [allowedWeekdays, setAllowedWeekdays] = useState<number[]>([1, 2, 3, 4, 5]);
   const [slotDurationMin, setSlotDurationMin] = useState<number>(30);
+  const [consultQuote, setConsultQuote] = useState<{
+    fee: number;
+    label: string;
+    creditPolicy: string;
+  } | null>(null);
+  const [agreedConsultFee, setAgreedConsultFee] = useState(false);
 
   const [name, setName] = useState(prefilledIntake?.clientName || "");
   const [email, setEmail] = useState(prefilledIntake?.email || "");
@@ -200,6 +206,9 @@ export default function BookingModal({
       .then((r) => r.json())
       .then((data) => {
         setSlots(Array.isArray(data?.slots) ? data.slots : []);
+        if (data?.consultationQuote) {
+          setConsultQuote(data.consultationQuote);
+        }
       })
       .catch(() => setSlots([]))
       .finally(() => setLoadingSlots(false));
@@ -278,7 +287,9 @@ export default function BookingModal({
           state: stateVal,
           matterType,
           opposingParty,
-          notes: summary,
+          notes: consultQuote
+            ? `[Agreed Consult Fee: $${consultQuote.fee} USD • 100% 14-day engagement credit] ${summary}`.trim()
+            : summary,
           escalated,
         }),
       });
@@ -326,6 +337,7 @@ export default function BookingModal({
       setStep("calendar");
       setConfirmedAppt(null);
       setSelectedSlot(null);
+      setAgreedConsultFee(false);
     }
     onClose();
   };
@@ -619,14 +631,49 @@ export default function BookingModal({
                 />
               </div>
 
+              {/* Consultation Fee Disclosure & Agreement (Revealed only once client completes basic contact details) */}
+              {consultQuote && name.trim() && email.trim() && phone.trim() && (
+                <div className="rounded-xl bg-[#080E1A] text-white p-4 border border-[#D4AF63]/40 space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs font-bold text-[#D4AF63]">
+                      {consultQuote.label}
+                    </span>
+                    <span className="text-lg font-bold text-white shrink-0">
+                      ${consultQuote.fee} USD
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-emerald-300">
+                    ✓ {consultQuote.creditPolicy}
+                  </p>
+                  <label className="flex items-start gap-2.5 text-[11px] text-slate-300 cursor-pointer pt-1">
+                    <input
+                      type="checkbox"
+                      required
+                      checked={agreedConsultFee}
+                      onChange={(e) => setAgreedConsultFee(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-[#D4AF63]"
+                    />
+                    <span>
+                      I review and agree to the ${consultQuote.fee} consultation fee (100% credited if I engage Egosa Legal PLLC within 14 days), subject to conflict-of-interest clearance.
+                    </span>
+                  </label>
+                </div>
+              )}
+
               <p className="text-[11px] text-slate-500 leading-relaxed">
                 Scheduling a consultation reserves time on our calendar subject to conflict-of-interest clearance and does not establish an attorney-client relationship until a formal written engagement agreement is signed.
               </p>
 
               <button
                 type="submit"
-                disabled={submitting}
-                className="w-full rounded-xl bg-[#080E1A] hover:bg-slate-800 disabled:opacity-60 text-[#D4AF63] font-bold py-3 text-xs uppercase tracking-wider transition cursor-pointer"
+                disabled={
+                  submitting ||
+                  Boolean(
+                    consultQuote &&
+                      (!name.trim() || !email.trim() || !phone.trim() || !agreedConsultFee)
+                  )
+                }
+                className="w-full rounded-xl bg-[#080E1A] hover:bg-slate-800 disabled:opacity-50 text-[#D4AF63] font-bold py-3 text-xs uppercase tracking-wider transition cursor-pointer"
               >
                 {submitting
                   ? "Reserving Consultation..."

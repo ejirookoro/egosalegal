@@ -421,7 +421,7 @@ function runBuiltinEngine(
     return {
       reply: [
         piiNotice,
-        "Egosa Legal PLLC's principal office is in San Antonio, Texas, and consultations are scheduled by appointment. You can explore our transparent flat-fee & Outside General Counsel schedule at /pricing, generate instant Texas legal documents in our Self-Serve Document Studio at /documents ($49–$299 with 14-day upgrade credit), or reach our team at contact@egosalegal.com.",
+        "Egosa Legal PLLC's principal office is in San Antonio, Texas, and consultations are scheduled by appointment. You can generate instant Texas legal documents in our Self-Serve Document Studio at /documents ($49–$299), review self-serve pricing at /pricing, or receive an automated scope & fee proposal tailored to your specific legal matter when you are ready to retain our firm at /engage (or reach us at contact@egosalegal.com).",
         "How may I help with your legal question or consultation today?",
       ]
         .filter(Boolean)

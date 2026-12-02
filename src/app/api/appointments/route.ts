@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getConsultationFeeForDuration } from "@/lib/firm-fee-engine";
 import {
   createAppointment,
   getAppointments,
@@ -23,10 +24,13 @@ export async function GET(req: NextRequest) {
 
   if (dateParam) {
     const availability = await getAvailableSlotsForDate(dateParam);
+    const dur = Number(settings.slotDurationMin || 30);
+    const consultPricing = getConsultationFeeForDuration(dur);
     return NextResponse.json({
       ...availability,
       timezone: settings.timezone,
-      slotDurationMin: Number(settings.slotDurationMin || 30),
+      slotDurationMin: dur,
+      consultationQuote: consultPricing,
     });
   }
 

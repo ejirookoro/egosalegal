@@ -21,12 +21,12 @@ export interface SelfServeDocumentItem {
   name: string;
   category: SelfServeCategory;
   price: number;
-  attorneyDraftPrice: number;
-  complexityTier: ComplexityTier; // Server-side automated routing — never displayed as AI model tier
+  complexityTier: ComplexityTier; // Server-side automated routing — never displayed to users
   deliverables: string;
   turnaround: string;
   supportsTxSosFiling?: boolean;
   recommendsNotary?: boolean;
+  engageTrack: string; // Maps into /engage?track=...&fromDoc=... when user wants full firm counsel
   description: string;
   includedHighlights: string[];
   fields: DocumentFormField[];
@@ -37,49 +37,15 @@ export interface DocumentAddOn {
   name: string;
   description: string;
   pricingType: "flat" | "percent";
-  amount: number; // USD if flat, decimal (e.g. 0.30) if percent
+  amount: number;
   badge?: string;
 }
 
-export interface FeeScheduleLineItem {
-  id: string;
-  subArea: string;
-  service: string;
-  billingBasis: "Flat Fee" | "Package Flat Fee" | "Monthly Retainer" | "Hourly" | "Pass-Through / %";
-  deliverable: string;
-  priceDisplay: string;
-  numericFee?: number;
-  turnaroundOrScope: string;
-  notes: string;
-  selfServeId?: string;
-  isNewlyAdded?: boolean;
-}
-
-export interface FeeScheduleCategory {
-  id: string;
-  title: string;
-  subtitle: string;
-  items: FeeScheduleLineItem[];
-}
-
+/**
+ * Publicly visible add-ons strictly for Self-Serve Document Studio checkout.
+ * All attorney-led review, custom drafting, and representation rates are gated inside /engage.
+ */
 export const DOCUMENT_ADDONS: DocumentAddOn[] = [
-  {
-    id: "attorney_review",
-    name: "Attorney Review & Written Sign-Off Memo",
-    description:
-      "A licensed Egosa Legal PLLC attorney reviews your generated document, customizes risk clauses, and provides a brief compliance memo within 1–2 business days.",
-    pricingType: "flat",
-    amount: 195,
-    badge: "Most Popular",
-  },
-  {
-    id: "rush_priority",
-    name: "Expedited Priority Processing (24-Hour Queue)",
-    description:
-      "Prioritizes attorney review, filing coordination, or bespoke clause verification within 24 business hours (+30% standard firm rush surcharge).",
-    pricingType: "percent",
-    amount: 0.3,
-  },
   {
     id: "ron_notary",
     name: "Remote Online Notarization (RON) Coordination",
@@ -95,7 +61,7 @@ export const DOCUMENT_ADDONS: DocumentAddOn[] = [
       "Covers the mandatory $300 Texas Secretary of State Certificate of Formation statutory filing fee when submitting a new Texas LLC or Corporation.",
     pricingType: "flat",
     amount: 300,
-    badge: "TX Statutory Fee",
+    badge: "TX Statutory Pass-Through",
   },
 ];
 
@@ -105,20 +71,109 @@ export const SELF_SERVE_MEMBERSHIP = {
   monthlyPrice: 49,
   annualPrice: 399,
   description:
-    "Unlimited self-serve commercial & business document generation (.docx + .pdf), saved clause profiles, and 15% preferred credit toward Attorney Review or Flat-Fee Drafting.",
+    "Unlimited self-serve commercial & business document generation (.doc + .pdf), saved clause profiles, and priority 14-day upgrade credit when engaging Egosa Legal PLLC counsel.",
 };
 
+/**
+ * Publicly visible practice areas for custom firm engagement (zero public firm fees — routed through /engage).
+ */
+export const PUBLIC_ENGAGEMENT_PRACTICE_TRACKS = [
+  {
+    id: "attorney_review_upgrade",
+    title: "Attorney Review & Sign-Off on Self-Serve Document",
+    category: "Document Review & Upgrade",
+    summary:
+      "Have a licensed Egosa Legal PLLC attorney review, customize risk allocation, and provide a written sign-off memo on your self-serve document—or upgrade to full custom drafting with 100% 14-day self-serve fee credit.",
+    highlights: [
+      "Direct line-by-line review by Texas counsel",
+      "Written risk & enforceability sign-off memo",
+      "100% 14-day self-serve fee credit toward bespoke firm drafting",
+    ],
+  },
+  {
+    id: "business_formation",
+    title: "Business & Entity Formation (LLC, Series LLC, Corp & Governance)",
+    category: "Corporate & Formation",
+    summary:
+      "Attorney-structured Texas LLCs, Series LLC asset-protection cells, C-Corps/S-Corps, multi-member operating agreements, founder equity, DBAs, and foreign qualifications.",
+    highlights: [
+      "Tailored multi-founder buyout & voting governance",
+      "Texas SOS Certificate of Formation & EIN coordination",
+      "Startup & investor-ready formation packages",
+    ],
+  },
+  {
+    id: "commercial_contracts",
+    title: "Bespoke Commercial Contracts, Review & Counterparty Redlines",
+    category: "Contracts & Deals",
+    summary:
+      "Attorney-drafted MSAs, SaaS/vendor agreements, executive & equity agreements, multi-document contract playbooks, and redline review of counterparty agreements.",
+    highlights: [
+      "Redlined Word (.docx) + plain-English risk memo",
+      "Tailored indemnity, IP, and liability cap structuring",
+      "Turnaround aligned with commercial deal deadlines",
+    ],
+  },
+  {
+    id: "real_estate",
+    title: "Real Estate Transactions, Commercial Leases & Investor Counsel",
+    category: "Real Estate Law",
+    summary:
+      "Commercial retail/office lease drafting & NNN/guaranty review, purchase & sale contract/title review, seller-financing loan suites, and county-recordable Texas deeds.",
+    highlights: [
+      "Commercial NNN/CAM & personal guaranty protection",
+      "TREC & commercial PSA closing & title objection counsel",
+      "Warranty, Transfer on Death (TODD) & Lady Bird deeds",
+    ],
+  },
+  {
+    id: "estate_probate",
+    title: "Estate Planning, Revocable Living Trusts & Texas Probate",
+    category: "Wealth, Family & Probate",
+    summary:
+      "Individual and married-couple Wills, probate-avoidance Revocable Living Trust suites, Texas incapacity POAs, Muniment of Title, Heirship Affidavits, and Independent Probate Administration.",
+    highlights: [
+      "Texas homestead exemption preservation in Living Trusts",
+      "Minor children guardianship & family wealth protection",
+      "Streamlined uncontested Texas probate administration",
+    ],
+  },
+  {
+    id: "asset_ip_disputes",
+    title: "Asset Protection, Trademarks, Employment & Pre-Litigation",
+    category: "Risk, IP & Disputes",
+    summary:
+      "Holding/operating subsidiary liability shields, USPTO federal trademark filings, Texas employee handbooks, Ch. 38 attorney demand letters, Ch. 53 mechanic's liens, and partner buyouts.",
+    highlights: [
+      "Proactive multi-entity liability separation",
+      "Formal attorney letterhead Ch. 38 demand & cease-and-desist notices",
+      "Partner buyout & mutual settlement agreements",
+    ],
+  },
+  {
+    id: "outside_general_counsel",
+    title: "Monthly Outside General Counsel (Ongoing Retainer)",
+    category: "Fractional General Counsel",
+    summary:
+      "Dedicated monthly legal support for growing San Antonio and Texas companies needing predictable ongoing contract turnarounds, employment/IP guidance, and executive counsel.",
+    highlights: [
+      "Predictable monthly scope matched to your deal volume",
+      "Priority turnaround on commercial contracts & governance",
+      "Includes complimentary Self-Serve Document Studio access",
+    ],
+  },
+];
+
 export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
-  // ================= BUSINESS & ENTITY =================
   {
     id: "nda-mutual-oneway",
     name: "Non-Disclosure Agreement (Mutual or One-Way)",
     category: "Commercial Contracts",
     price: 49,
-    attorneyDraftPrice: 350,
     complexityTier: "tier1",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
+    engageTrack: "commercial_contracts",
     description:
       "Texas-compliant confidentiality and trade-secret protection agreement for prospective partnerships, vendor evaluations, investor discussions, or contractor onboarding.",
     includedHighlights: [
@@ -168,11 +223,11 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
     name: "Texas Single-Member LLC Company Agreement",
     category: "Business & Entity",
     price: 99,
-    attorneyDraftPrice: 600,
     complexityTier: "tier1",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
     supportsTxSosFiling: true,
+    engageTrack: "business_formation",
     description:
       "Texas Business Organizations Code (TBOC) Company / Operating Agreement establishing liability separation, banking authority, capital ledger, and succession rules.",
     includedHighlights: [
@@ -220,11 +275,11 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
     name: "Multi-Member LLC Operating & Buy-Sell Agreement",
     category: "Business & Entity",
     price: 199,
-    attorneyDraftPrice: 1850,
     complexityTier: "tier2",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
     supportsTxSosFiling: true,
+    engageTrack: "business_formation",
     description:
       "Comprehensive multi-owner Texas LLC Company Agreement covering ownership percentages, voting thresholds, tax allocations, transfer restrictions, deadlock resolution, and buyout triggers.",
     includedHighlights: [
@@ -271,11 +326,11 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
     name: "Corporate Bylaws & Organizational Board Resolutions",
     category: "Business & Entity",
     price: 129,
-    attorneyDraftPrice: 850,
     complexityTier: "tier2",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
     supportsTxSosFiling: true,
+    engageTrack: "business_formation",
     description:
       "Complete Texas C-Corp or S-Corp Bylaws paired with Initial Written Consent of Directors adopting officers, share issuance authority, fiscal year, and bank account resolutions.",
     includedHighlights: [
@@ -310,11 +365,11 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
     name: "Texas Series LLC Master Company Agreement & Cell Schedule",
     category: "Business & Entity",
     price: 249,
-    attorneyDraftPrice: 1650,
     complexityTier: "tier3",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
     supportsTxSosFiling: true,
+    engageTrack: "business_formation",
     description:
       "Asset-protection Master Company Agreement under Tex. Bus. Org. Code § 101.601+ enabling segregated protected series cells for real estate investors and multi-venture holdings.",
     includedHighlights: [
@@ -344,17 +399,15 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
       },
     ],
   },
-
-  // ================= COMMERCIAL CONTRACTS =================
   {
     id: "independent-contractor-agreement",
     name: "Independent Contractor & IP Assignment Agreement",
     category: "Commercial Contracts",
     price: 79,
-    attorneyDraftPrice: 650,
     complexityTier: "tier1",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
+    engageTrack: "commercial_contracts",
     description:
       "Protects your business when engaging 1099 contractors, consultants, designers, or developers—with ironclad work-made-for-hire + present IP assignment, confidentiality, and tax classification safeguards.",
     includedHighlights: [
@@ -395,10 +448,10 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
     name: "Commercial Statement of Work (SOW)",
     category: "Commercial Contracts",
     price: 69,
-    attorneyDraftPrice: 550,
     complexityTier: "tier1",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
+    engageTrack: "commercial_contracts",
     description:
       "Structured project Statement of Work defining deliverables, acceptance testing criteria, milestone billing, change-order controls, and timeline assumptions.",
     includedHighlights: [
@@ -439,10 +492,10 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
     name: "Master Services Agreement (B2B Commercial MSA)",
     category: "Commercial Contracts",
     price: 179,
-    attorneyDraftPrice: 2250,
     complexityTier: "tier2",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
+    engageTrack: "commercial_contracts",
     description:
       "Reusable B2B commercial framework governing ongoing client or vendor engagements—covering limitation of liability caps, indemnification, warranties, IP ownership, payment interest, and Texas dispute venue.",
     includedHighlights: [
@@ -490,10 +543,10 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
     name: "Texas At-Will Offer Letter & Confidentiality Agreement",
     category: "Commercial Contracts",
     price: 79,
-    attorneyDraftPrice: 750,
     complexityTier: "tier1",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
+    engageTrack: "commercial_contracts",
     description:
       "Texas-compliant employee offer letter paired with an Employee Proprietary Information, Inventions, and Confidentiality Agreement.",
     includedHighlights: [
@@ -533,12 +586,12 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
     name: "Website / SaaS Terms of Service & Texas TDPSA Privacy Policy",
     category: "Commercial Contracts",
     price: 149,
-    attorneyDraftPrice: 1150,
     complexityTier: "tier2",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
+    engageTrack: "asset_ip_disputes",
     description:
-      "Dual compliance bundle: Website/SaaS Terms of Use (arbitration/class-action waiver, DMCA, AI/acceptable use, warranty disclaimers) plus a Privacy Policy aligned with the Texas Data Privacy and Security Act (TDPSA).",
+      "Dual compliance bundle: Website/SaaS Terms of Use (arbitration/class-action waiver, DMCA, acceptable use, warranty disclaimers) plus a Privacy Policy aligned with the Texas Data Privacy and Security Act (TDPSA).",
     includedHighlights: [
       "Texas Data Privacy and Security Act (TDPSA) consumer rights notice",
       "SaaS subscription billing, acceptable use & limitation of liability",
@@ -560,7 +613,7 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
       {
         key: "productDescription",
         label: "Platform / E-Commerce / Service Summary",
-        placeholder: "e.g. B2B SaaS analytics dashboard with Stripe subscription billing",
+        placeholder: "e.g. B2B SaaS analytics dashboard with subscription billing",
         type: "textarea",
         required: true,
       },
@@ -571,11 +624,11 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
     name: "Secured Promissory Note or Commercial Bill of Sale",
     category: "Commercial Contracts",
     price: 69,
-    attorneyDraftPrice: 550,
     complexityTier: "tier1",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
     recommendsNotary: true,
+    engageTrack: "commercial_contracts",
     description:
       "Enforceable Texas Promissory Note (compliant with Texas usury caps, maturity schedule, default acceleration & attorney's fees) or Equipment/Asset Bill of Sale with title warranties.",
     includedHighlights: [
@@ -613,19 +666,17 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
       },
     ],
   },
-
-  // ================= REAL ESTATE & PROPERTY =================
   {
     id: "tx-residential-lease",
     name: "Texas Residential Lease Agreement (Landlord-Protective)",
     category: "Real Estate & Property",
     price: 89,
-    attorneyDraftPrice: 550,
     complexityTier: "tier2",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
+    engageTrack: "real_estate",
     description:
-      "Comprehensive Texas Property Code Ch. 92 compliant residential lease covering rent, late fees, security deposit accounting, repair notice rules, landlord lien/entry rights, and lockout/eviction disclosures.",
+      "Comprehensive Texas Property Code Ch. 92 compliant residential lease covering rent, late fees, security deposit accounting, repair notice rules, landlord entry rights, and eviction disclosures.",
     includedHighlights: [
       "Mandatory Tex. Prop. Code § 92.056 landlord repair & remedy notices",
       "Compliant Texas late fee structure, security deposit & pet rules",
@@ -663,10 +714,10 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
     name: "Texas Commercial Office / Retail Lease Agreement",
     category: "Real Estate & Property",
     price: 189,
-    attorneyDraftPrice: 1650,
     complexityTier: "tier2",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
+    engageTrack: "real_estate",
     description:
       "Commercial property lease under Texas Property Code Ch. 93 structuring Base Rent, NNN / CAM operating expenses, permitted use, build-out / tenant improvements, insurance, and Personal Guaranty schedule.",
     includedHighlights: [
@@ -707,11 +758,11 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
     name: "Texas Property Deed (Warranty Deed or Transfer on Death Deed)",
     category: "Real Estate & Property",
     price: 119,
-    attorneyDraftPrice: 550,
     complexityTier: "tier2",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
     recommendsNotary: true,
+    engageTrack: "real_estate",
     description:
       "County-recordable Texas General Warranty Deed, Special Warranty Deed (e.g., transferring investment property into an LLC), or Texas Statutory Transfer on Death Deed (Tex. Est. Code Ch. 114) to pass real estate outside probate.",
     includedHighlights: [
@@ -753,23 +804,21 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
       },
     ],
   },
-
-  // ================= ESTATE PLANNING & PERSONAL =================
   {
     id: "tx-last-will-testament",
     name: "Texas Last Will & Testament + Self-Proving Affidavit",
     category: "Estate Planning & Personal",
     price: 149,
-    attorneyDraftPrice: 650,
     complexityTier: "tier2",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
     recommendsNotary: true,
+    engageTrack: "estate_probate",
     description:
       "Texas Estates Code compliant Last Will & Testament featuring Independent Administration (avoiding court bond & ongoing court supervision), specific/residuary bequests, minor guardianship nomination, and statutory Self-Proving Affidavit.",
     includedHighlights: [
       "Tex. Est. Code § 401.001 Independent Executor clause (waiving bond)",
-      "Tex. Est. Code § 251.104 One-Step / Two-Step Self-Proving Affidavit",
+      "Tex. Est. Code § 251.104 Self-Proving Affidavit",
       "Contingent beneficiaries & minor child guardian nomination",
     ],
     fields: [
@@ -806,11 +855,11 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
     name: "Texas Financial POA, Medical POA, Living Will & HIPAA Bundle",
     category: "Estate Planning & Personal",
     price: 119,
-    attorneyDraftPrice: 450,
     complexityTier: "tier1",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
     recommendsNotary: true,
+    engageTrack: "estate_probate",
     description:
       "Complete 4-in-1 Texas incapacity protection packet: Statutory Durable Power of Attorney (Tex. Est. Code Ch. 752), Medical Power of Attorney, Directive to Physicians (Living Will), and HIPAA Medical Release.",
     includedHighlights: [
@@ -855,11 +904,11 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
     name: "Texas Revocable Living Trust & Pour-Over Will Starter Suite",
     category: "Estate Planning & Personal",
     price: 299,
-    attorneyDraftPrice: 2250,
     complexityTier: "tier3",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
     recommendsNotary: true,
+    engageTrack: "estate_probate",
     description:
       "Comprehensive probate-avoidance suite: Revocable Living Trust Agreement, Texas Pour-Over Will, Certificate of Trust (Tex. Prop. Code § 114.086), and Schedule A Trust Asset Assignment.",
     includedHighlights: [
@@ -895,17 +944,15 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
       },
     ],
   },
-
-  // ================= NOTICES & PRE-LITIGATION =================
   {
     id: "tx-demand-letter-ch38",
     name: "Formal Payment / Breach of Contract Demand Letter (TX Ch. 38)",
     category: "Notices & Pre-Litigation",
     price: 79,
-    attorneyDraftPrice: 750,
     complexityTier: "tier1",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
+    engageTrack: "asset_ip_disputes",
     description:
       "Structured pre-suit demand notice preserving statutory attorney's-fee recovery presentment under Texas Civil Practice & Remedies Code Chapter 38, setting a clear cure deadline and evidence preservation warning.",
     includedHighlights: [
@@ -948,10 +995,10 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
     name: "Cease & Desist Notice (IP Infringement, Defamation or Non-Solicit)",
     category: "Notices & Pre-Litigation",
     price: 79,
-    attorneyDraftPrice: 750,
     complexityTier: "tier1",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
+    engageTrack: "asset_ip_disputes",
     description:
       "Formal Cease & Desist demand addressing unauthorized brand/copyright use, confidentiality or non-solicitation breach, or false business disparagement—requiring written compliance confirmation.",
     includedHighlights: [
@@ -986,10 +1033,10 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
     name: "Mutual Settlement & Release of Claims Agreement",
     category: "Notices & Pre-Litigation",
     price: 129,
-    attorneyDraftPrice: 1150,
     complexityTier: "tier2",
     deliverables: "Editable Word (.doc) + Print-Ready (.pdf)",
     turnaround: "Instant Download",
+    engageTrack: "asset_ip_disputes",
     description:
       "Finalizes commercial, contractor, landlord-tenant, or partner disputes cleanly with binding payment terms, mutual general/specific release of claims, non-admission of liability, and confidentiality.",
     includedHighlights: [
@@ -1016,720 +1063,6 @@ export const SELF_SERVE_DOCUMENTS: SelfServeDocumentItem[] = [
         placeholder: "e.g. Resolves all claims under Subcontract #2026-08 for a one-time settlement payment of $9,500 due within 7 business days",
         type: "textarea",
         required: true,
-      },
-    ],
-  },
-];
-
-export const FIRM_FEE_SCHEDULE_CATEGORIES: FeeScheduleCategory[] = [
-  {
-    id: "attorney-drafted-docs",
-    title: "Attorney-Drafted Contracts & Bespoke Legal Suites",
-    subtitle:
-      "Prepared and reviewed by Egosa Legal PLLC counsel (.docx + .pdf included). 100% of any Self-Serve or Standard draft fee is credited if you upgrade to bespoke counsel within 14 days.",
-    items: [
-      {
-        id: "firm-nda",
-        subArea: "Guided Firm Draft",
-        service: "Non-Disclosure Agreement (Mutual or One-Way)",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$350",
-        numericFee: 350,
-        turnaroundOrScope: "1 revision round • 2–3 business days",
-        notes: "Custom IP carve-outs, non-solicitation, or >$50k deal risk transitions to tailored scope.",
-        selfServeId: "nda-mutual-oneway",
-      },
-      {
-        id: "firm-sow",
-        subArea: "Guided Firm Draft",
-        service: "Basic Statement of Work (SOW)",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$550",
-        numericFee: 550,
-        turnaroundOrScope: "1 revision round • 2–3 business days",
-        notes: "Structured milestone & acceptance SOW tied to an existing MSA.",
-        selfServeId: "statement-of-work-sow",
-      },
-      {
-        id: "firm-smllc-oa",
-        subArea: "Guided Firm Draft",
-        service: "Single-Member LLC Operating Agreement",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$600",
-        numericFee: 600,
-        turnaroundOrScope: "1 revision round • 3 business days",
-        notes: "Clean Texas banking & liability governance alignment (TX $300 SOS fee separate if forming).",
-        selfServeId: "single-member-llc-oa",
-      },
-      {
-        id: "firm-ic",
-        subArea: "Guided Firm Draft",
-        service: "Independent Contractor or Consulting Agreement",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$650",
-        numericFee: 650,
-        turnaroundOrScope: "1 revision round • 3–4 business days",
-        notes: "Includes 1099 classification guardrails and work-product IP assignment.",
-        selfServeId: "independent-contractor-agreement",
-      },
-      {
-        id: "firm-offer",
-        subArea: "Guided Firm Draft",
-        service: "Standard Offer Letter / Basic Employment Agreement",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$750",
-        numericFee: 750,
-        turnaroundOrScope: "1 revision round • 3–4 business days",
-        notes: "Texas-compliant at-will terms and baseline employee confidentiality.",
-        selfServeId: "offer-letter-employment",
-      },
-      {
-        id: "firm-vendor",
-        subArea: "Tailored Attorney Draft",
-        service: "Tailored Commercial Service or Vendor Agreement",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$1,250",
-        numericFee: 1250,
-        turnaroundOrScope: "Up to 2 revision rounds • 4–5 business days",
-        notes: "Custom commercial risk allocation, warranties, and payment remedies.",
-      },
-      {
-        id: "firm-exec",
-        subArea: "Tailored Attorney Draft",
-        service: "Custom Employment, Executive, or Equity Agreement",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$1,450",
-        numericFee: 1450,
-        turnaroundOrScope: "Up to 2 revision rounds • 4–5 business days",
-        notes: "Covers bonus/commission mechanics, vesting, IP assignment & Texas restrictive covenants.",
-      },
-      {
-        id: "firm-mmllc-oa",
-        subArea: "Tailored Attorney Draft",
-        service: "Multi-Member Operating or Partnership Agreement",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$1,850",
-        numericFee: 1850,
-        turnaroundOrScope: "Up to 2 revision rounds • 5 business days",
-        notes: "Multi-owner voting, capital calls, deadlock resolution, and buy-sell triggers.",
-        selfServeId: "multi-member-llc-oa",
-      },
-      {
-        id: "firm-msa",
-        subArea: "Tailored Attorney Draft",
-        service: "Standard Master Services Agreement (MSA)",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$2,250",
-        numericFee: 2250,
-        turnaroundOrScope: "Up to 2 revision rounds • 5 business days",
-        notes: "Comprehensive B2B commercial framework (indemnity, IP, liability caps, termination).",
-        selfServeId: "master-services-agreement",
-      },
-      {
-        id: "firm-playbook",
-        subArea: "Complex / Bespoke Suite",
-        service: "Custom Contract Playbook / Template Suite (Up to 3 Docs)",
-        billingBasis: "Flat Fee",
-        deliverable: ".docx + .pdf + Negotiation Playbook",
-        priceDisplay: "$3,000",
-        numericFee: 3000,
-        turnaroundOrScope: "Up to 2 revision rounds • 7–10 business days",
-        notes: "3 standardized agreements plus fallback positions for scaling sales/procurement teams.",
-      },
-      {
-        id: "firm-founder-gov",
-        subArea: "Complex / Bespoke Suite",
-        service: "Complex Multi-Founder / Investor Governance Agreement",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$3,250",
-        numericFee: 3250,
-        turnaroundOrScope: "Up to 2 revision rounds • 7–10 business days",
-        notes: "Covers preferred returns, vesting cliffs, dilution, drag-along/tag-along & buy-sell waterfalls.",
-      },
-      {
-        id: "firm-enterprise-msa",
-        subArea: "Complex / Bespoke Suite",
-        service: "Complex / Bespoke Enterprise MSA or Commercial Contract",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$3,500",
-        numericFee: 3500,
-        turnaroundOrScope: "Up to 2 revision rounds • 7–10 business days",
-        notes: "Enterprise SLAs, custom indemnities, security schedules, and deep risk allocation.",
-      },
-    ],
-  },
-  {
-    id: "contract-review-advisory",
-    title: "Commercial Contract Review, Amendments & Negotiation",
-    subtitle:
-      "Clear redlines, plain-English risk memos, and counterparty negotiation support.",
-    items: [
-      {
-        id: "rev-standard",
-        subArea: "Contract Review",
-        service: "Review of Standard Commercial Contract (Up to 10 Pages)",
-        billingBasis: "Flat Fee",
-        deliverable: "Redlined .docx + Risk Memo + .pdf",
-        priceDisplay: "$600",
-        numericFee: 600,
-        turnaroundOrScope: "1 comprehensive review pass • 2–3 business days",
-        notes: "Identifies hidden liability traps, IP shifts, auto-renewals, and proposed redlines.",
-      },
-      {
-        id: "rev-complex",
-        subArea: "Contract Review",
-        service: "Review of Complex / Long-Form Agreement (11+ Pages)",
-        billingBasis: "Flat Fee",
-        deliverable: "Redlined .docx + Risk Matrix + .pdf",
-        priceDisplay: "$1,500",
-        numericFee: 1500,
-        turnaroundOrScope: "1 comprehensive review pass • 4–5 business days",
-        notes: "For enterprise vendor agreements, SaaS/data schedules, and complex commercial deals.",
-      },
-      {
-        id: "rev-amendment",
-        subArea: "Amendments",
-        service: "Contract Amendment or Addendum Drafting / Review",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$750",
-        numericFee: 750,
-        turnaroundOrScope: "1 revision round • 2–3 business days",
-        notes: "Targeted modification cross-referenced cleanly against the underlying master agreement.",
-      },
-      {
-        id: "rev-advisory",
-        subArea: "Advisory & Redlines",
-        service: "Live Counterparty Negotiation & Redline Rounds",
-        billingBasis: "Hourly",
-        deliverable: ".docx Redlines + Counsel Calls",
-        priceDisplay: "$325 / hr",
-        numericFee: 325,
-        turnaroundOrScope: "Billed in 0.1-hr increments",
-        notes: "Applies to iterative opposing-counsel negotiations and custom risk advisory.",
-      },
-    ],
-  },
-  {
-    id: "business-formation-governance",
-    title: "Business Formation, Governance & Startup Packages",
-    subtitle:
-      "Texas Secretary of Statestatutory filing fees ($300 for TX LLC/Corp) and third-party registered agent fees are billed separately at pass-through cost.",
-    items: [
-      {
-        id: "form-llc",
-        subArea: "Entity Formation",
-        service: "Texas Limited Liability Company (LLC) Formation",
-        billingBasis: "Flat Fee",
-        deliverable: "Certificate of Formation Prep + Filing + .pdf",
-        priceDisplay: "$850",
-        numericFee: 850,
-        turnaroundOrScope: "+ $300 TX SOS Filing Fee",
-        notes: "Attorney-supervised entity structuring, name check, and Texas SOS filing preparation.",
-      },
-      {
-        id: "form-series-llc",
-        subArea: "Asset Protection Entity",
-        service: "Texas Series LLC Formation & Master Company Agreement",
-        billingBasis: "Flat Fee",
-        deliverable: "Series Filing + Master OA (.docx/.pdf)",
-        priceDisplay: "$1,650",
-        numericFee: 1650,
-        turnaroundOrScope: "+ $300 TX SOS Filing Fee",
-        notes: "Statutory Subchapter M Series notice in Certificate of Formation + protected cell schedule.",
-        selfServeId: "series-llc-master-packet",
-        isNewlyAdded: true,
-      },
-      {
-        id: "form-corp",
-        subArea: "Entity Formation",
-        service: "Corporation Formation (Texas or Delaware C-Corp / S-Corp)",
-        billingBasis: "Flat Fee",
-        deliverable: "Certificate of Formation + Share Setup",
-        priceDisplay: "$1,250",
-        numericFee: 1250,
-        turnaroundOrScope: "+ State Filing Fee ($300 TX)",
-        notes: "Capital/share authorization structuring and formation filing preparation.",
-      },
-      {
-        id: "form-partnership",
-        subArea: "Entity Formation",
-        service: "Partnership Formation (GP / LP / LLP)",
-        billingBasis: "Flat Fee",
-        deliverable: "Filing Prep + Governance Baseline",
-        priceDisplay: "$1,000",
-        numericFee: 1000,
-        turnaroundOrScope: "+ State Filing Fee",
-        notes: "General, Limited, or Limited Liability Partnership registration.",
-      },
-      {
-        id: "form-dba",
-        subArea: "Compliance Filing",
-        service: "DBA / Assumed Name Certificate (Texas SOS & County)",
-        billingBasis: "Flat Fee",
-        deliverable: "Form 503 / County Filing + .pdf",
-        priceDisplay: "$250",
-        numericFee: 250,
-        turnaroundOrScope: "+ ~$25 State/County Fee",
-        notes: "Registers trade/brand names cleanly for existing LLCs, corporations, or proprietors.",
-        isNewlyAdded: true,
-      },
-      {
-        id: "form-foreign",
-        subArea: "Multi-State Expansion",
-        service: "Foreign Entity Qualification to Transact Business in Texas",
-        billingBasis: "Flat Fee",
-        deliverable: "TX SOS Application + Good Standing Check",
-        priceDisplay: "$750",
-        numericFee: 750,
-        turnaroundOrScope: "+ TX SOS Statutory Fee",
-        notes: "Registers out-of-state (e.g. Delaware/Wyoming) LLCs or Corporations operating in Texas.",
-        isNewlyAdded: true,
-      },
-      {
-        id: "gov-bylaws",
-        subArea: "Governance Docs",
-        service: "Corporate Bylaws & Initial Organizational Resolutions",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$850",
-        numericFee: 850,
-        turnaroundOrScope: "3–4 business days",
-        notes: "Board/officer governance rules; standalone Initial Resolutions available at $450.",
-        selfServeId: "corporate-bylaws-resolutions",
-      },
-      {
-        id: "gov-shareholder",
-        subArea: "Governance Docs",
-        service: "Standard Shareholder or Partnership Agreement",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$1,500",
-        numericFee: 1500,
-        turnaroundOrScope: "5 business days",
-        notes: "Voting thresholds, stock transfer restrictions, and buyout protections.",
-      },
-      {
-        id: "form-ein-agent",
-        subArea: "Add-Ons & Maintenance",
-        service: "EIN Tax ID Assistance ($200) • Registered Agent Setup ($300)",
-        billingBasis: "Flat Fee",
-        deliverable: "IRS Confirmation / Agent Filing",
-        priceDisplay: "$200 – $300",
-        numericFee: 200,
-        turnaroundOrScope: "1–2 business days",
-        notes: "Annual TX Franchise Tax Public Information Report & Minute Book Maintenance: $450/yr.",
-      },
-      {
-        id: "pkg-a",
-        subArea: "Formation Bundle",
-        service: "Package A — Basic Business Formation",
-        billingBasis: "Package Flat Fee",
-        deliverable: "Filing + EIN + Checklist + Consult",
-        priceDisplay: "$1,050",
-        numericFee: 1050,
-        turnaroundOrScope: "+ $300 TX SOS Fee",
-        notes: "Includes Certificate of Formation, EIN setup, compliance checklist, and formation consult.",
-      },
-      {
-        id: "pkg-b",
-        subArea: "Formation Bundle",
-        service: "Package B — Complete LLC Formation",
-        billingBasis: "Package Flat Fee",
-        deliverable: "Filing + Custom OA + Resolutions (.docx/.pdf)",
-        priceDisplay: "$1,950",
-        numericFee: 1950,
-        turnaroundOrScope: "+ $300 TX SOS Fee",
-        notes: "Adds customized Operating Agreement, banking resolutions, and follow-up strategy call.",
-      },
-      {
-        id: "pkg-c",
-        subArea: "Formation Bundle",
-        service: "Package C — Comprehensive Founder & Governance Suite",
-        billingBasis: "Package Flat Fee",
-        deliverable: "Full Entity + Founder/Shareholder Suite",
-        priceDisplay: "$3,250",
-        numericFee: 3250,
-        turnaroundOrScope: "+ $300 TX SOS Fee",
-        notes: "Complete entity formation, multi-founder governance, IP assignment, and contract roadmap.",
-      },
-    ],
-  },
-  {
-    id: "real-estate-investors",
-    title: "Real Estate Transactions, Leases & Investor Structuring",
-    subtitle:
-      "Tailored counsel for San Antonio & Texas property owners, commercial tenants, landlords, and real estate investors.",
-    items: [
-      {
-        id: "re-comm-lease-rev",
-        subArea: "Commercial Leasing",
-        service: "Commercial Lease Review & Personal Guaranty Risk Memo",
-        billingBasis: "Flat Fee",
-        deliverable: "Redlined .docx + CAM/Guaranty Memo + .pdf",
-        priceDisplay: "$1,150",
-        numericFee: 1150,
-        turnaroundOrScope: "3–4 business days",
-        notes: "Analyzes NNN/CAM pass-throughs, HVAC/build-out risk, default traps & personal guarantees.",
-      },
-      {
-        id: "re-comm-lease-draft",
-        subArea: "Commercial Leasing",
-        service: "Custom Commercial Lease Drafting (Retail / Office / Industrial)",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$1,650",
-        numericFee: 1650,
-        turnaroundOrScope: "Up to 2 revision rounds • 5 business days",
-        notes: "Tailored Texas Property Code Ch. 93 commercial lease + guaranty schedule.",
-        selfServeId: "tx-commercial-lease",
-        isNewlyAdded: true,
-      },
-      {
-        id: "re-res-lease",
-        subArea: "Investor Leasing",
-        service: "Texas Residential Landlord Lease & Addenda Package",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$550",
-        numericFee: 550,
-        turnaroundOrScope: "2–3 business days",
-        notes: "Tex. Prop. Code Ch. 92 compliant residential lease for single-family & multi-family investors.",
-        selfServeId: "tx-residential-lease",
-        isNewlyAdded: true,
-      },
-      {
-        id: "re-deeds",
-        subArea: "Deeds & Title Transfers",
-        service: "Texas Real Estate Deed Preparation (Warranty, Special Warranty, Gift)",
-        billingBasis: "Flat Fee",
-        deliverable: "Recordable .pdf + .docx + Recording Guide",
-        priceDisplay: "$450",
-        numericFee: 450,
-        turnaroundOrScope: "2–3 business days (+ County Recording Fee)",
-        notes: "Ideal for conveying investment properties into holding LLCs or family title transfers.",
-        selfServeId: "tx-property-deed-todd",
-        isNewlyAdded: true,
-      },
-      {
-        id: "re-todd-ladybird",
-        subArea: "Probate-Free Deeds",
-        service: "Texas Transfer on Death Deed (TODD) or Enhanced Life Estate (Lady Bird) Deed",
-        billingBasis: "Flat Fee",
-        deliverable: "Recordable .pdf + .docx",
-        priceDisplay: "$550",
-        numericFee: 550,
-        turnaroundOrScope: "2–3 business days (+ County Recording Fee)",
-        notes: "Transfers Texas real estate automatically upon death without court probate while keeping full lifetime control.",
-        selfServeId: "tx-property-deed-todd",
-        isNewlyAdded: true,
-      },
-      {
-        id: "re-closing-review",
-        subArea: "Acquisitions & Closings",
-        service: "Real Estate Purchase & Sale Contract + Title Commitment Review",
-        billingBasis: "Flat Fee",
-        deliverable: "Contract Addendum + Title Objection Memo",
-        priceDisplay: "$1,250",
-        numericFee: 1250,
-        turnaroundOrScope: "Aligned with option/inspection period",
-        notes: "Covers TREC or commercial PSA contingencies, earnest money protection, and title exceptions.",
-        isNewlyAdded: true,
-      },
-      {
-        id: "re-seller-finance",
-        subArea: "Seller Financing",
-        service: "Texas Seller Financing Package (Promissory Note, Deed of Trust & Warranty Deed with Vendor's Lien)",
-        billingBasis: "Flat Fee",
-        deliverable: "Complete Closing Suite (.docx + .pdf)",
-        priceDisplay: "$1,450",
-        numericFee: 1450,
-        turnaroundOrScope: "4–5 business days",
-        notes: "Structured for commercial or non-homestead investor seller-financed transactions.",
-        isNewlyAdded: true,
-      },
-    ],
-  },
-  {
-    id: "estate-planning-probate",
-    title: "Estate Planning, Wills, Living Trusts & Texas Probate",
-    subtitle:
-      "Protecting Texas families, business owners, and multi-generational wealth with flat-fee clarity.",
-    items: [
-      {
-        id: "ep-will-single",
-        subArea: "Wills & Directives",
-        service: "Texas Last Will & Testament (Individual) + Self-Proving Affidavit",
-        billingBasis: "Flat Fee",
-        deliverable: "Execution-Ready .pdf + .docx",
-        priceDisplay: "$650",
-        numericFee: 650,
-        turnaroundOrScope: "3–4 business days",
-        notes: "Includes Independent Administration clause and minor guardianship designations.",
-        selfServeId: "tx-last-will-testament",
-        isNewlyAdded: true,
-      },
-      {
-        id: "ep-will-couple",
-        subArea: "Family Will Bundle",
-        service: "Married Couple Complete Will & Incapacity Plan",
-        billingBasis: "Package Flat Fee",
-        deliverable: "2 Wills + Financial & Medical POAs + Living Wills + HIPAA",
-        priceDisplay: "$1,150",
-        numericFee: 1150,
-        turnaroundOrScope: "5 business days",
-        notes: "Complete foundational estate plan for Texas spouses and parents of minor children.",
-        isNewlyAdded: true,
-      },
-      {
-        id: "ep-poa-bundle",
-        subArea: "Incapacity Planning",
-        service: "Texas Statutory Durable Financial POA, Medical POA, Living Will & HIPAA",
-        billingBasis: "Flat Fee",
-        deliverable: "4-Document Suite (.docx + .pdf)",
-        priceDisplay: "$450",
-        numericFee: 450,
-        turnaroundOrScope: "2–3 business days",
-        notes: "Ensures trusted family agents can manage finances and healthcare without court guardianship.",
-        selfServeId: "tx-poa-healthcare-bundle",
-        isNewlyAdded: true,
-      },
-      {
-        id: "ep-trust-single",
-        subArea: "Living Trusts",
-        service: "Revocable Living Trust Suite — Individual",
-        billingBasis: "Package Flat Fee",
-        deliverable: "Trust + Pour-Over Will + POAs + Directives + Homestead Deed",
-        priceDisplay: "$2,250",
-        numericFee: 2250,
-        turnaroundOrScope: "7–10 business days",
-        notes: "Avoids court probate privately while preserving Texas homestead protections.",
-        selfServeId: "tx-revocable-living-trust",
-        isNewlyAdded: true,
-      },
-      {
-        id: "ep-trust-couple",
-        subArea: "Living Trusts",
-        service: "Revocable Living Trust Suite — Married Couple",
-        billingBasis: "Package Flat Fee",
-        deliverable: "Joint/Separate Trust + 2 Pour-Over Wills + Full POA/Deed Suite",
-        priceDisplay: "$2,950",
-        numericFee: 2950,
-        turnaroundOrScope: "7–10 business days",
-        notes: "Comprehensive family & business-owner wealth transfer plan avoiding multi-property probate.",
-        isNewlyAdded: true,
-      },
-      {
-        id: "prob-heirship-sea",
-        subArea: "Streamlined Probate",
-        service: "Affidavit of Heirship ($750) or Texas Small Estate Affidavit ($1,250)",
-        billingBasis: "Flat Fee",
-        deliverable: "Court / County Filing Packet",
-        priceDisplay: "$750 – $1,250",
-        numericFee: 750,
-        turnaroundOrScope: "+ County Filing Fees",
-        notes: "Cost-effective title clearing and non-administration transfers for qualifying Texas estates (<= $75k personalty).",
-        isNewlyAdded: true,
-      },
-      {
-        id: "prob-muniment-indep",
-        subArea: "Uncontested Probate",
-        service: "Texas Muniment of Title ($2,450) or Independent Administration ($3,500)",
-        billingBasis: "Flat Fee",
-        deliverable: "Application, Hearing Prep, Oath & Letters Testamentary",
-        priceDisplay: "$2,450 – $3,500",
-        numericFee: 2450,
-        turnaroundOrScope: "+ County Probate Court Costs",
-        notes: "Uncontested Texas probate administration; contested probate or creditor disputes billed hourly ($350/hr).",
-        isNewlyAdded: true,
-      },
-    ],
-  },
-  {
-    id: "asset-ip-employment-disputes",
-    title: "Asset Protection, Digital/IP, Employment & Civil Disputes",
-    subtitle:
-      "Proactive risk insulation, M&A/purchase diligence, workplace policies, and decisive pre-litigation advocacy.",
-    items: [
-      {
-        id: "ap-holding",
-        subArea: "Asset Protection",
-        service: "Holding Company + Operating Subsidiary Liability Shield Package",
-        billingBasis: "Package Flat Fee",
-        deliverable: "2 Entities + Intercompany IP/Equipment Lease + OAs",
-        priceDisplay: "$2,450",
-        numericFee: 2450,
-        turnaroundOrScope: "+ State Filing Fees",
-        notes: "Separates valuable real estate, IP, or equipment from day-to-day operating liabilities.",
-        isNewlyAdded: true,
-      },
-      {
-        id: "ip-web-dpa",
-        subArea: "Digital, SaaS & Privacy",
-        service: "Website Terms of Service & Privacy Policy ($1,150) • IP Assignment & DPA ($1,350)",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$1,150 – $1,350",
-        numericFee: 1150,
-        turnaroundOrScope: "4–5 business days",
-        notes: "Aligned with Texas Data Privacy and Security Act (TDPSA) and B2B SaaS contracting.",
-        selfServeId: "website-terms-privacy-dpa",
-      },
-      {
-        id: "ip-trademark",
-        subArea: "Intellectual Property",
-        service: "Federal (USPTO) Trademark Clearance Search & Application Filing",
-        billingBasis: "Flat Fee",
-        deliverable: "Knockout Search Memo + USPTO TEAS Filing",
-        priceDisplay: "$1,250",
-        numericFee: 1250,
-        turnaroundOrScope: "+ $350/class USPTO Filing Fee",
-        notes: "Protects brand names, logos, and taglines nationwide.",
-        isNewlyAdded: true,
-      },
-      {
-        id: "emp-handbook-sev",
-        subArea: "Employment Basics",
-        service: "Texas Employee Handbook ($1,450) • Severance & Release Agreement ($850)",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Final .pdf",
-        priceDisplay: "$850 – $1,450",
-        numericFee: 850,
-        turnaroundOrScope: "3–5 business days",
-        notes: "At-will workplace policies, wage/PTO rules, OWBPA/ADEA-compliant severance releases.",
-        isNewlyAdded: true,
-      },
-      {
-        id: "corp-ma-franchise",
-        subArea: "M&A, Franchise & Governance",
-        service: "Business Purchase / M&A Review ($2,250) • Franchise FDD Review ($2,250) • Governance Audit ($1,750)",
-        billingBasis: "Flat Fee",
-        deliverable: "Redlined .docx + Executive Risk Memo",
-        priceDisplay: "$1,750 – $2,250",
-        numericFee: 2250,
-        turnaroundOrScope: "5–7 business days",
-        notes: "Business Dissolution & Wind-Down: $1,250; Legal Due Diligence: $325/hr.",
-      },
-      {
-        id: "disp-demand-ch38",
-        subArea: "Pre-Litigation & Disputes",
-        service: "Formal Attorney Demand Letter / Cease & Desist Notice (TX Ch. 38)",
-        billingBasis: "Flat Fee",
-        deliverable: "Attorney Letterhead Notice (.pdf + Certified Delivery Copy)",
-        priceDisplay: "$750",
-        numericFee: 750,
-        turnaroundOrScope: "2–3 business days",
-        notes: "Demand Letter Defense/Response Memo: $850; TX Ch. 53 Mechanic's Lien Notice/Affidavit: $650.",
-        selfServeId: "tx-demand-letter-ch38",
-        isNewlyAdded: true,
-      },
-      {
-        id: "disp-settlement-buyout",
-        subArea: "Dispute Resolution",
-        service: "Mutual Settlement & Release ($1,150) • Partner Buyout / Redemption ($1,850)",
-        billingBasis: "Flat Fee",
-        deliverable: "Editable .docx + Execution .pdf",
-        priceDisplay: "$1,150 – $1,850",
-        numericFee: 1150,
-        turnaroundOrScope: "3–5 business days",
-        notes: "Resolves co-founder, commercial, or property disputes cleanly without prolonged litigation.",
-        selfServeId: "mutual-settlement-release",
-        isNewlyAdded: true,
-      },
-    ],
-  },
-  {
-    id: "ogc-consultations",
-    title: "Outside General Counsel (Monthly Plans) & Consultations",
-    subtitle:
-      "Predictable ongoing counsel for growing companies, plus diagnostic strategy consultations credited toward flat-fee engagements retained within 14 days.",
-    items: [
-      {
-        id: "consult-30",
-        subArea: "Consultation",
-        service: "Focused Legal Strategy Consultation (30 Minutes)",
-        billingBasis: "Flat Fee",
-        deliverable: "30-Min Attorney Video / Phone Session",
-        priceDisplay: "$125",
-        numericFee: 125,
-        turnaroundOrScope: "100% credited if retained within 14 days",
-        notes: "Ideal for targeted contract, formation, real estate, or estate planning scoping.",
-      },
-      {
-        id: "consult-60",
-        subArea: "Consultation",
-        service: "Comprehensive Legal & Restructuring Consultation (60 Minutes)",
-        billingBasis: "Flat Fee",
-        deliverable: "60-Min Attorney Session + Action Summary",
-        priceDisplay: "$250",
-        numericFee: 250,
-        turnaroundOrScope: "100% credited if retained within 14 days",
-        notes: "Business Restructuring Evaluation with multi-entity diagramming: $450.",
-      },
-      {
-        id: "ogc-essential",
-        subArea: "Outside General Counsel",
-        service: "Essential OGC Plan (Up to 3 Attorney Hours / Month)",
-        billingBasis: "Monthly Retainer",
-        deliverable: "Ongoing Contracts, Compliance & Calls",
-        priceDisplay: "$750 / mo",
-        numericFee: 750,
-        turnaroundOrScope: "$250/hr effective • $275/hr overage",
-        notes: "Includes unlimited access to Self-Serve Document Portal + priority attorney response.",
-      },
-      {
-        id: "ogc-plus",
-        subArea: "Outside General Counsel",
-        service: "Business Plus OGC Plan (Up to 6 Attorney Hours / Month)",
-        billingBasis: "Monthly Retainer",
-        deliverable: "Commercial Drafting, Redlines & Governance",
-        priceDisplay: "$1,500 / mo",
-        numericFee: 1500,
-        turnaroundOrScope: "$250/hr effective • $275/hr overage",
-        notes: "Built for active San Antonio & Texas operating companies signing regular vendor/customer deals.",
-      },
-      {
-        id: "ogc-corp",
-        subArea: "Outside General Counsel",
-        service: "Corporate Counsel OGC Plan (Up to 10 Attorney Hours / Month)",
-        billingBasis: "Monthly Retainer",
-        deliverable: "Dedicated Counsel, Employment, IP & Deals",
-        priceDisplay: "$2,500 / mo",
-        numericFee: 2500,
-        turnaroundOrScope: "$250/hr effective • $275/hr overage",
-        notes: "Priority turnaround across contracts, HR/employment issues, leases, and board governance.",
-      },
-      {
-        id: "ogc-enterprise",
-        subArea: "Outside General Counsel",
-        service: "Enterprise OGC Plan (Up to 15 Attorney Hours / Month)",
-        billingBasis: "Monthly Retainer",
-        deliverable: "Executive Legal Department Function",
-        priceDisplay: "$4,500 / mo",
-        numericFee: 4500,
-        turnaroundOrScope: "Priority Executive Access • $275/hr overage",
-        notes: "High-volume commercial negotiations, M&A readiness, multi-entity asset protection & compliance.",
-      },
-      {
-        id: "rush-surcharge",
-        subArea: "Priority Turnaround",
-        service: "Expedited / Rush Delivery (24–48 Business Hours)",
-        billingBasis: "Pass-Through / %",
-        deliverable: "Priority Attorney Queue (.docx + .pdf)",
-        priceDisplay: "+30% of Fee",
-        turnaroundOrScope: "Subject to conflict check & docket capacity",
-        notes: "Standard hourly rates outside flat-fee scope: $300/hr Corporate/Formation • $325/hr Commercial.",
       },
     ],
   },
@@ -1775,7 +1108,6 @@ export function calculateDocumentOrderPricing(params: {
       ? SELF_SERVE_MEMBERSHIP.annualPrice
       : 0;
 
-  // If subscribing to the Unlimited Business Pass, commercial/business self-serve doc fee is $0 (covered by pass!)
   const coveredByPass =
     membershipApplied &&
     (doc.category === "Business & Entity" || doc.category === "Commercial Contracts");
@@ -1787,15 +1119,10 @@ export function calculateDocumentOrderPricing(params: {
     if (!def) continue;
     if (def.id === "tx_sos_filing" && !doc.supportsTxSosFiling) continue;
 
-    let price =
+    const price =
       def.pricingType === "percent"
         ? Math.round(doc.price * def.amount)
         : def.amount;
-
-    // 15% member discount on Attorney Review
-    if (membershipApplied && def.id === "attorney_review") {
-      price = Math.round(price * 0.85);
-    }
 
     addOnsBreakdown.push({
       id: def.id,

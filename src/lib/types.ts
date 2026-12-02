@@ -16,6 +16,39 @@ export type DocumentOrderStatus =
   | "Attorney Review Requested"
   | "Completed";
 
+export type EngagementStatus =
+  | "Accepted — Pending Conflict Check"
+  | "Conflict Cleared — Engagement Sent"
+  | "Retained"
+  | "Declined";
+
+export interface EngagementCommitmentRecord {
+  id: string;
+  createdAt: string;
+  trackId: string;
+  scenarioId: string;
+  serviceTitle: string;
+  billingBasis: string;
+  clientName: string;
+  clientEmail: string;
+  clientPhone: string;
+  businessName: string;
+  opposingParty: string;
+  state: string;
+  matterSummary: string;
+  baseFee: number;
+  rushRequested: boolean;
+  rushSurcharge: number;
+  selfServeCreditApplied: number;
+  creditedOrderId?: string;
+  agreedFee: number;
+  deliverables: string;
+  turnaroundAndRevisions: string;
+  electronicSignature: string;
+  status: EngagementStatus;
+  accessToken?: string;
+}
+
 export type UserRole = "client" | "attorney" | "admin" | "global_admin";
 
 export interface PortalUserRecord {

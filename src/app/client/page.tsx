@@ -30,6 +30,17 @@ interface ClientOrderSummary {
   accessToken: string;
 }
 
+interface ClientEngagementSummary {
+  id: string;
+  createdAt: string;
+  serviceTitle: string;
+  billingBasis: string;
+  agreedFee: number;
+  status: string;
+  deliverables: string;
+  accessToken: string;
+}
+
 export default function ClientPortalPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -37,6 +48,7 @@ export default function ClientPortalPage() {
   const [clientEmail, setClientEmail] = useState("");
   const [orders, setOrders] = useState<ClientOrderSummary[]>([]);
   const [appointments, setAppointments] = useState<AppointmentRecord[]>([]);
+  const [engagements, setEngagements] = useState<ClientEngagementSummary[]>([]);
 
   useEffect(() => {
     fetch("/api/client/dashboard")
@@ -53,6 +65,7 @@ export default function ClientPortalPage() {
         setClientEmail(data.clientEmail || "");
         setOrders(Array.isArray(data.orders) ? data.orders : []);
         setAppointments(Array.isArray(data.appointments) ? data.appointments : []);
+        setEngagements(Array.isArray(data.engagements) ? data.engagements : []);
       })
       .finally(() => setLoading(false));
   }, [router]);
@@ -132,10 +145,10 @@ export default function ClientPortalPage() {
               </p>
             </div>
             <Link
-              href="/pricing"
+              href="/engage?track=attorney_review_upgrade"
               className="text-xs font-bold text-[#9A7632] hover:underline"
             >
-              View 14-Day Firm Upgrade Options →
+              Upgrade to Attorney Representation (14-Day Credit) →
             </Link>
           </div>
 
@@ -205,7 +218,80 @@ export default function ClientPortalPage() {
           )}
         </section>
 
-        {/* Section 2: My Consultations */}
+        {/* Section 2: My Firm Engagements */}
+        <section className="rounded-3xl bg-white border border-stone-200 p-6 sm:p-8 shadow-2xs space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 pb-4">
+            <div>
+              <h2 className="font-editorial text-3xl font-semibold text-[#0B1324] flex items-center gap-2">
+                <Scale className="w-6 h-6 text-[#9A7632]" />
+                My Firm Engagements ({engagements.length})
+              </h2>
+              <p className="text-xs text-slate-500 mt-1">
+                Accepted flat-fee &amp; retainer proposals currently in conflict check or active counsel onboarding.
+              </p>
+            </div>
+            <Link
+              href="/engage"
+              className="text-xs font-bold text-[#9A7632] hover:underline"
+            >
+              Start New Firm Engagement →
+            </Link>
+          </div>
+
+          {engagements.length === 0 ? (
+            <p className="text-sm text-slate-500 py-6 text-center">
+              No active firm engagement commitments found for {clientEmail}. Ready for custom representation?{" "}
+              <Link href="/engage" className="text-[#9A7632] underline font-semibold">
+                Request a tailored scope &amp; fee proposal
+              </Link>
+              .
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {engagements.map((eng) => (
+                <div
+                  key={eng.id}
+                  className="rounded-2xl bg-[#FAF8F5] border border-stone-200 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-[#080E1A] text-[#D4AF63] text-[11px] font-bold px-3 py-0.5">
+                        {eng.status}
+                      </span>
+                      <span className="text-xs font-semibold text-[#9A7632]">
+                        Agreed {eng.billingBasis}: ${eng.agreedFee.toLocaleString()} USD
+                        {eng.billingBasis === "Monthly Retainer" ? "/mo" : ""}
+                      </span>
+                      <span className="text-xs text-slate-400">
+                        • {new Date(eng.createdAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                    <p className="text-base font-bold text-[#0B1324]">
+                      {eng.serviceTitle}
+                    </p>
+                    <p className="text-xs text-slate-500">{eng.deliverables}</p>
+                  </div>
+
+                  <div className="shrink-0">
+                    <a
+                      href={`/api/engagement/${eng.id}/summary?token=${encodeURIComponent(
+                        eng.accessToken
+                      )}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-white border border-stone-300 hover:border-slate-800 text-slate-800 px-4 py-2 text-xs font-semibold transition"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Scope &amp; Fee Summary (PDF)
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Section 3: My Consultations */}
         <section className="rounded-3xl bg-white border border-stone-200 p-6 sm:p-8 shadow-2xs space-y-5">
           <div className="border-b border-stone-100 pb-4">
             <h2 className="font-editorial text-3xl font-semibold text-[#0B1324] flex items-center gap-2">
